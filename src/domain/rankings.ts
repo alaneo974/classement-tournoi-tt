@@ -47,3 +47,36 @@ export function computeRanking(tournaments: TournamentRecord[], seasons: Season[
     return { ...r, rank, tied };
   });
 }
+
+export interface HistoryPoint {
+  tournamentId: string;
+  date: string;
+  name: string;
+  groupId: string;
+  place: number;
+  placeTo: number;
+  points: number;
+  /** total de la saison après ce tournoi */
+  total: number;
+  /** rang au classement général après ce tournoi */
+  rank: number;
+}
+
+/** Historique d'un joueur sur une saison (avec reports) : résultats et évolution au classement général. */
+export function playerHistory(tournaments: TournamentRecord[], seasons: Season[], seasonId: string, playerId: string): HistoryPoint[] {
+  const chain = new Set(seasonChain(seasons, seasonId));
+  const done = tournaments
+    .filter((t) => t.status === 'finished' && t.standings && chain.has(t.seasonId))
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.finishedAt ?? '').localeCompare(b.finishedAt ?? ''));
+  const out: HistoryPoint[] = [];
+  for (let i = 0; i < done.length; i++) {
+    const t = done[i];
+    const s = t.standings!.find((x) => x.playerId === playerId);
+    if (!s) continue;
+    const upTo = done.slice(0, i + 1);
+    const ranking = computeRanking(upTo, seasons, seasonId);
+    const row = ranking.find((r) => r.playerId === playerId)!;
+    out.push({ tournamentId: t.id, date: t.date, name: t.name, groupId: t.groupId, place: s.place, placeTo: s.placeTo, points: s.points, total: row.points, rank: row.rank });
+  }
+  return out;
+}
