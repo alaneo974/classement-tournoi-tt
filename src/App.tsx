@@ -9,6 +9,9 @@ import { PlayerPage } from './pages/PlayerPage';
 import { TournamentsPage } from './pages/TournamentsPage';
 import { RankingsPage } from './pages/RankingsPage';
 import { SeasonsPage } from './pages/SeasonsPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { PublicPage } from './pages/PublicPage';
+import { PrintPage } from './pages/PrintPage';
 import { NewTournamentPage } from './pages/NewTournamentPage';
 import { TournamentPage } from './pages/tournament/TournamentPage';
 
@@ -67,6 +70,8 @@ function Router() {
       return <RankingsPage />;
     case 'saisons':
       return <SeasonsPage />;
+    case 'reglages':
+      return <SettingsPage />;
     case 'tournois':
       return s1 === 'nouveau' ? <NewTournamentPage /> : s1 ? <TournamentPage id={s1} /> : <TournamentsPage />;
     default:
@@ -79,6 +84,16 @@ function Router() {
 }
 
 export function App() {
+  const { segments } = useRoute();
+  // vues sans navigation d'administration : consultation publique et impression
+  if (segments[0] === 'public')
+    return (
+      <>
+        <PublicPage />
+        <DialogHost />
+      </>
+    );
+  if (segments[0] === 'imprimer') return <PrintPage />;
   return (
     <Shell>
       <Router />

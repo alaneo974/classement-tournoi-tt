@@ -4,7 +4,9 @@ import { db } from '../../data/db';
 import { useGroups } from '../../data/hooks';
 import { deleteTournament, renameTournament, saveTournamentData } from '../../data/tournaments';
 import { computeView, type MatchView, type PlayerId, type TournamentData } from '../../engine';
-import { navigate } from '../../lib/router';
+import { href, navigate } from '../../lib/router';
+import { rankingImage, shareOrDownload } from '../../lib/shareImage';
+import { placeLabel } from './StandingsTab';
 import { confirmDialog, toast } from '../../ui/dialogs';
 import { Button, Empty, Field, Input, Modal, PageHeader } from '../../ui/kit';
 import { BracketTab } from './BracketTab';
@@ -54,6 +56,41 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="space-y-4">
+        <div>
+          <p className="mb-2 text-sm font-medium text-slate-600 dark:text-slate-300">Imprimer / PDF</p>
+          <div className="grid grid-cols-3 gap-2">
+            {ctx.data.config.format !== 'bracket' && (
+              <a className="flex min-h-12 items-center justify-center rounded-xl bg-slate-200 text-sm font-semibold dark:bg-slate-800" href={href(`/imprimer/tournoi/${ctx.rec.id}/poules`)}>
+                Poules
+              </a>
+            )}
+            {ctx.data.config.format !== 'pools' && (
+              <a className="flex min-h-12 items-center justify-center rounded-xl bg-slate-200 text-sm font-semibold dark:bg-slate-800" href={href(`/imprimer/tournoi/${ctx.rec.id}/tableau`)}>
+                Tableau
+              </a>
+            )}
+            <a className="flex min-h-12 items-center justify-center rounded-xl bg-slate-200 text-sm font-semibold dark:bg-slate-800" href={href(`/imprimer/tournoi/${ctx.rec.id}/classement`)}>
+              Classement
+            </a>
+          </div>
+          {ctx.rec.standings && (
+            <Button
+              variant="secondary"
+              className="mt-2 w-full"
+              onClick={async () => {
+                const blob = await rankingImage({
+                  title: ctx.rec.name,
+                  subtitle: `${ctx.group?.name ?? ''} · ${new Date(`${ctx.rec.date}T12:00:00`).toLocaleDateString('fr-FR')}`,
+                  rows: ctx.rec.standings!.map((r) => ({ rank: placeLabel(r.place, r.placeTo).replace(' ex æquo', '='), name: ctx.name(r.playerId), value: `+${r.points} pts` })),
+                });
+                const how = await shareOrDownload(blob, 'resultats.png', ctx.rec.name);
+                if (how === 'downloaded') toast('Image téléchargée');
+              }}
+            >
+              Partager le classement en image
+            </Button>
+          )}
+        </div>
         <Field label="Nom">
           <Input value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
