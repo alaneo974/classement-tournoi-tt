@@ -32,7 +32,7 @@ function Shell({ children }: { children: ReactNode }) {
       <a href="#contenu" onClick={(e) => { e.preventDefault(); document.getElementById('contenu')?.focus(); }} className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-white focus:p-2 focus:text-black">
         Aller au contenu
       </a>
-      <main id="contenu" tabIndex={-1} className="flex-1 px-4 pb-28 outline-none">{children}</main>
+      <main id="contenu" tabIndex={-1} className="flex-1 px-4 pb-40 outline-none">{children}</main>
       <nav aria-label="Navigation principale" className="no-print safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95">
         <ul className="mx-auto grid max-w-3xl grid-cols-5">
           {tabs.map((t) => {
