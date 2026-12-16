@@ -4,7 +4,9 @@ import { useClub, useGroups, usePlayers, useSeasons, useTournaments } from '../d
 import { computeRanking } from '../domain/rankings';
 import { playerName } from '../domain/types';
 import { href } from '../lib/router';
-import { Card, PageHeader, Select } from '../ui/kit';
+import { rankingImage, shareOrDownload } from '../lib/shareImage';
+import { toast } from '../ui/dialogs';
+import { Button, Card, PageHeader, Select } from '../ui/kit';
 
 export function RankingsPage() {
   const club = useClub();
@@ -27,7 +29,36 @@ export function RankingsPage() {
 
   return (
     <>
-      <PageHeader title="Classements" />
+      <PageHeader
+        title="Classements"
+        actions={
+          <>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={rows.length === 0}
+              onClick={async () => {
+                const title = scope === 'general' ? 'Classement général' : (groups.find((g) => g.id === scope)?.name ?? '');
+                const blob = await rankingImage({
+                  title: `${club.name} – ${title}`,
+                  subtitle: season?.name ?? '',
+                  rows: rows.map((r) => ({ rank: `${r.rank}`, name: names.get(r.playerId) ?? '?', value: `${r.points.toLocaleString('fr-FR')} pts` })),
+                });
+                const how = await shareOrDownload(blob, 'classement.png', title);
+                if (how === 'downloaded') toast('Image téléchargée');
+              }}
+            >
+              Image
+            </Button>
+            <a
+              className="inline-flex min-h-9 items-center rounded-xl bg-slate-200 px-3 text-sm font-semibold dark:bg-slate-800"
+              href={href(`/imprimer/classement?saison=${sid}${scope === 'general' ? '' : `&groupe=${scope}`}`)}
+            >
+              PDF
+            </a>
+          </>
+        }
+      />
       <div className="space-y-3">
         <Select value={sid} onChange={(e) => setSeasonId(e.target.value)} aria-label="Saison">
           {seasons.map((s) => (
