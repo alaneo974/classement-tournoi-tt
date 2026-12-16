@@ -6,6 +6,9 @@ import { HomePage } from './pages/HomePage';
 import { GroupsPage } from './pages/GroupsPage';
 import { PlayersPage } from './pages/PlayersPage';
 import { PlayerPage } from './pages/PlayerPage';
+import { TournamentsPage } from './pages/TournamentsPage';
+import { NewTournamentPage } from './pages/NewTournamentPage';
+import { TournamentPage } from './pages/tournament/TournamentPage';
 
 const tabs = [
   { to: '/', label: 'Accueil', icon: '🏠', match: (p: string) => p === '/' || p.startsWith('/saisons') || p.startsWith('/reglages') },
@@ -58,6 +61,8 @@ function Router() {
       return <GroupsPage />;
     case 'joueurs':
       return s1 ? <PlayerPage id={s1} /> : <PlayersPage />;
+    case 'tournois':
+      return s1 === 'nouveau' ? <NewTournamentPage /> : s1 ? <TournamentPage id={s1} /> : <TournamentsPage />;
     default:
       return (
         <div className="pt-6">
