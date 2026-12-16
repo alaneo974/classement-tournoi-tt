@@ -7,6 +7,8 @@ import { GroupsPage } from './pages/GroupsPage';
 import { PlayersPage } from './pages/PlayersPage';
 import { PlayerPage } from './pages/PlayerPage';
 import { TournamentsPage } from './pages/TournamentsPage';
+import { RankingsPage } from './pages/RankingsPage';
+import { SeasonsPage } from './pages/SeasonsPage';
 import { NewTournamentPage } from './pages/NewTournamentPage';
 import { TournamentPage } from './pages/tournament/TournamentPage';
 
@@ -61,6 +63,10 @@ function Router() {
       return <GroupsPage />;
     case 'joueurs':
       return s1 ? <PlayerPage id={s1} /> : <PlayersPage />;
+    case 'classements':
+      return <RankingsPage />;
+    case 'saisons':
+      return <SeasonsPage />;
     case 'tournois':
       return s1 === 'nouveau' ? <NewTournamentPage /> : s1 ? <TournamentPage id={s1} /> : <TournamentsPage />;
     default:
