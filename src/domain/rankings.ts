@@ -21,6 +21,12 @@ export function seasonChain(seasons: Season[], seasonId: string): string[] {
   return chain;
 }
 
+/** Un tournoi clôturé compte-t-il pour sa saison (pas annulé par une remise à zéro des points) ? */
+export function countsForSeason(t: TournamentRecord, seasons: Season[]): boolean {
+  const resetAt = seasons.find((s) => s.id === t.seasonId)?.pointsResetAt;
+  return !resetAt || (t.finishedAt ?? t.createdAt) > resetAt;
+}
+
 /**
  * Classement par points cumulés sur la saison (général, ou d'un groupe).
  * Égalité de points = ex æquo, sans départage.
@@ -30,7 +36,7 @@ export function computeRanking(tournaments: TournamentRecord[], seasons: Season[
   const pts = new Map<string, { points: number; tournaments: number }>();
   for (const id of opts.playerIds ?? []) pts.set(id, { points: 0, tournaments: 0 });
   for (const t of tournaments) {
-    if (t.status !== 'finished' || !t.standings || !chain.has(t.seasonId)) continue;
+    if (t.status !== 'finished' || !t.standings || !chain.has(t.seasonId) || !countsForSeason(t, seasons)) continue;
     if (opts.groupId && t.groupId !== opts.groupId) continue;
     for (const s of t.standings) {
       if (opts.playerIds && !opts.playerIds.includes(s.playerId)) continue;
@@ -66,7 +72,7 @@ export interface HistoryPoint {
 export function playerHistory(tournaments: TournamentRecord[], seasons: Season[], seasonId: string, playerId: string): HistoryPoint[] {
   const chain = new Set(seasonChain(seasons, seasonId));
   const done = tournaments
-    .filter((t) => t.status === 'finished' && t.standings && chain.has(t.seasonId))
+    .filter((t) => t.status === 'finished' && t.standings && chain.has(t.seasonId) && countsForSeason(t, seasons))
     .sort((a, b) => a.date.localeCompare(b.date) || (a.finishedAt ?? '').localeCompare(b.finishedAt ?? ''));
   const out: HistoryPoint[] = [];
   for (let i = 0; i < done.length; i++) {
