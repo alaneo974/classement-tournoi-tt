@@ -1,8 +1,8 @@
 import { useGroups, useTournaments } from '../data/hooks';
 import type { TournamentRecord } from '../domain/tournament';
 import { computeView, type TournamentData } from '../engine';
-import { href } from '../lib/router';
-import { Badge, Empty, LinkButton, PageHeader } from '../ui/kit';
+import { href, navigate } from '../lib/router';
+import { Badge, Empty, Fab, LinkButton, PageHeader } from '../ui/kit';
 
 export function formatDate(d: string) {
   return new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -50,7 +50,7 @@ export function TournamentsPage() {
   );
   return (
     <>
-      <PageHeader title="Tournois" actions={<LinkButton to="/tournois/nouveau" variant="primary" className="min-h-10 text-sm">+ Tournoi</LinkButton>} />
+      <PageHeader title="Tournois" />
       <div className="space-y-5">
         {tournaments.length === 0 && <Empty action={<LinkButton to="/tournois/nouveau" variant="primary">Créer un tournoi</LinkButton>}>Aucun tournoi pour l’instant.</Empty>}
         {open.length > 0 && (
@@ -66,6 +66,7 @@ export function TournamentsPage() {
           </section>
         )}
       </div>
+      <Fab onClick={() => navigate('/tournois/nouveau')}>+ Tournoi</Fab>
     </>
   );
 }
