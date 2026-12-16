@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { href, useRoute } from './lib/router';
 import { DialogHost } from './ui/dialogs';
 import { Empty } from './ui/kit';
@@ -9,9 +9,11 @@ import { PlayerPage } from './pages/PlayerPage';
 import { TournamentsPage } from './pages/TournamentsPage';
 import { RankingsPage } from './pages/RankingsPage';
 import { SeasonsPage } from './pages/SeasonsPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { PublicPage } from './pages/PublicPage';
-import { PrintPage } from './pages/PrintPage';
+// pages rarement utilisées en salle : chargées à la demande (démarrage plus rapide)
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const PublicPage = lazy(() => import('./pages/PublicPage').then((m) => ({ default: m.PublicPage })));
+const PrintPage = lazy(() => import('./pages/PrintPage').then((m) => ({ default: m.PrintPage })));
+const Loading = () => <p className="p-6 text-center text-slate-500">Chargement…</p>;
 import { NewTournamentPage } from './pages/NewTournamentPage';
 import { TournamentPage } from './pages/tournament/TournamentPage';
 
@@ -27,7 +29,10 @@ function Shell({ children }: { children: ReactNode }) {
   const { path } = useRoute();
   return (
     <div className="mx-auto flex min-h-dvh max-w-3xl flex-col">
-      <main className="flex-1 px-4 pb-28">{children}</main>
+      <a href="#contenu" onClick={(e) => { e.preventDefault(); document.getElementById('contenu')?.focus(); }} className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-white focus:p-2 focus:text-black">
+        Aller au contenu
+      </a>
+      <main id="contenu" tabIndex={-1} className="flex-1 px-4 pb-28 outline-none">{children}</main>
       <nav aria-label="Navigation principale" className="no-print safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95">
         <ul className="mx-auto grid max-w-3xl grid-cols-5">
           {tabs.map((t) => {
@@ -88,15 +93,22 @@ export function App() {
   // vues sans navigation d'administration : consultation publique et impression
   if (segments[0] === 'public')
     return (
-      <>
+      <Suspense fallback={<Loading />}>
         <PublicPage />
         <DialogHost />
-      </>
+      </Suspense>
     );
-  if (segments[0] === 'imprimer') return <PrintPage />;
+  if (segments[0] === 'imprimer')
+    return (
+      <Suspense fallback={<Loading />}>
+        <PrintPage />
+      </Suspense>
+    );
   return (
     <Shell>
-      <Router />
+      <Suspense fallback={<Loading />}>
+        <Router />
+      </Suspense>
     </Shell>
   );
 }
