@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components */
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { Button, Modal } from './kit';
 
@@ -11,7 +10,7 @@ interface ConfirmOpts {
 }
 interface State {
   confirm?: ConfirmOpts & { resolve: (v: boolean) => void };
-  toasts: { id: number; text: string; tone: 'ok' | 'error' }[];
+  toasts: { id: number; text: string; tone: 'ok' | 'error'; action?: ToastAction }[];
 }
 
 let state: State = { toasts: [] };
@@ -26,11 +25,16 @@ export function confirmDialog(opts: ConfirmOpts): Promise<boolean> {
   return new Promise((resolve) => set({ confirm: { ...opts, resolve } }));
 }
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 let toastId = 0;
-export function toast(text: string, tone: 'ok' | 'error' = 'ok') {
+export function toast(text: string, tone: 'ok' | 'error' = 'ok', action?: ToastAction) {
   const id = ++toastId;
-  set({ toasts: [...state.toasts, { id, text, tone }] });
-  setTimeout(() => set({ toasts: state.toasts.filter((t) => t.id !== id) }), 3500);
+  set({ toasts: [...state.toasts, { id, text, tone, action }] });
+  setTimeout(() => set({ toasts: state.toasts.filter((t) => t.id !== id) }), action ? 6000 : 3500);
 }
 
 export function DialogHost() {
@@ -75,8 +79,20 @@ export function DialogHost() {
       </Modal>
       <div ref={toastRef} popover="manual" aria-live="polite" className="no-print pointer-events-none fixed inset-x-0 top-auto bottom-24 z-50 m-0 flex w-full flex-col items-center gap-2 border-0 bg-transparent px-4">
         {s.toasts.map((t) => (
-          <div key={t.id} className={`rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-lg ${t.tone === 'ok' ? 'bg-emerald-700' : 'bg-red-700'}`}>
-            {t.text}
+          <div key={t.id} className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-lg ${t.tone === 'ok' ? 'bg-emerald-700' : 'bg-red-700'}`}>
+            <span>{t.text}</span>
+            {t.action && (
+              <button
+                type="button"
+                className="pointer-events-auto min-h-10 rounded-lg bg-white/20 px-3 font-bold uppercase"
+                onClick={() => {
+                  t.action!.onClick();
+                  set({ toasts: state.toasts.filter((x) => x.id !== t.id) });
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>

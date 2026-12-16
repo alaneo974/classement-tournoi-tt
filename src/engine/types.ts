@@ -95,6 +95,8 @@ export interface MatchView {
   winner?: PlayerId | null;
   loser?: PlayerId | null;
   live?: LiveMatch;
+  /** match du tableau principal (vers la 1re place) */
+  main?: boolean;
   /** matchs dont dépendent les participants */
   deps: string[];
 }

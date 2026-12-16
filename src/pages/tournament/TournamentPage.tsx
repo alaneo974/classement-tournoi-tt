@@ -1,0 +1,181 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useCallback, useMemo, useState } from 'react';
+import { db } from '../../data/db';
+import { useGroups } from '../../data/hooks';
+import { deleteTournament, renameTournament, saveTournamentData } from '../../data/tournaments';
+import { computeView, type MatchView, type PlayerId, type TournamentData } from '../../engine';
+import { navigate } from '../../lib/router';
+import { confirmDialog, toast } from '../../ui/dialogs';
+import { Button, Empty, Field, Input, Modal, PageHeader } from '../../ui/kit';
+import { BracketTab } from './BracketTab';
+import { PlayersTab } from './PlayersTab';
+import { PoolsTab } from './PoolsTab';
+import { QueueTab } from './QueueTab';
+import { ScoreDialog } from './ScoreDialog';
+import { Ctx, useT, type TournamentCtx } from './shared';
+import { StandingsTab } from './StandingsTab';
+
+type Tab = 'matchs' | 'poules' | 'tableau' | 'classement' | 'joueurs';
+
+function SettingsDialog({ onClose }: { onClose: () => void }) {
+  const ctx = useT();
+  const [name, setName] = useState(ctx.rec.name);
+  const [date, setDate] = useState(ctx.rec.date);
+  const [tables, setTables] = useState(ctx.data.config.tables);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Réglages du tournoi"
+      footer={
+        <>
+          <Button
+            variant="danger"
+            onClick={async () => {
+              const ok = await confirmDialog({ title: 'Supprimer ce tournoi ?', message: 'Tous ses résultats (et ses points s’il est clôturé) seront supprimés définitivement.', danger: true, confirmLabel: 'Supprimer' });
+              if (!ok) return;
+              await deleteTournament(ctx.rec.id);
+              navigate('/tournois', true);
+            }}
+          >
+            Supprimer
+          </Button>
+          <Button
+            className="flex-1"
+            onClick={async () => {
+              await renameTournament(ctx.rec.id, name || ctx.rec.name, date);
+              if (tables !== ctx.data.config.tables) await ctx.update({ ...ctx.data, config: { ...ctx.data.config, tables } });
+              onClose();
+            }}
+          >
+            Enregistrer
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="Nom">
+          <Input value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label="Date">
+          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+        <Field label="Tables disponibles" hint="Modifiable à tout moment (table libérée ou ajoutée).">
+          <div className="flex items-center gap-3">
+            <Button variant="secondary" aria-label="Une table de moins" onClick={() => setTables(Math.max(1, tables - 1))}>
+              −
+            </Button>
+            <span className="w-12 text-center text-2xl font-bold">{tables}</span>
+            <Button variant="secondary" aria-label="Une table de plus" onClick={() => setTables(tables + 1)}>
+              +
+            </Button>
+          </div>
+        </Field>
+        <p className="text-sm text-slate-500">
+          Format : {ctx.data.config.format === 'pools' ? 'poules seules' : ctx.data.config.format === 'bracket' ? 'tableau' : 'poules + tableau'}
+          {ctx.data.config.format !== 'pools' && (ctx.data.config.integral ? ' à classement intégral' : ' en élimination directe')}
+          {' · '}poules au meilleur des {ctx.data.config.bestOfPools}, tableau au meilleur des {ctx.data.config.bestOfBracket}
+        </p>
+      </div>
+    </Modal>
+  );
+}
+
+
+export function TournamentPage({ id }: { id: string }) {
+  const rec = useLiveQuery(() => db.tournaments.get(id), [id], null);
+  const groups = useGroups() ?? [];
+  const [tab, setTab] = useState<Tab | null>(null);
+  const [scoreFor, setScoreFor] = useState<string | null>(null);
+  const [settings, setSettings] = useState(false);
+
+  const data = rec?.data as TournamentData | undefined;
+  const view = useMemo(() => (data ? computeView(data) : null), [data]);
+  const names = useMemo(() => new Map(data?.entrants.map((e) => [e.id, e.name]) ?? []), [data]);
+  const name = useCallback((pid: PlayerId | null | undefined) => (pid === null ? 'Exempt' : pid === undefined ? 'À déterminer' : (names.get(pid) ?? '?')), [names]);
+
+  const update = useCallback(
+    async (next: TournamentData, undoLabel?: string) => {
+      if (!data) return;
+      const prev = data;
+      await saveTournamentData(id, next);
+      if (undoLabel) toast(undoLabel, 'ok', { label: 'Annuler', onClick: () => saveTournamentData(id, prev) });
+    },
+    [data, id],
+  );
+
+  if (rec === null) return null;
+  if (!rec || !data || !view) return <Empty>Tournoi introuvable.</Empty>;
+
+  const locked = rec.status === 'finished';
+  const ctx: TournamentCtx = {
+    rec,
+    data,
+    view,
+    group: groups.find((g) => g.id === rec.groupId),
+    locked,
+    name,
+    update,
+    openScore: (m: MatchView) => setScoreFor(m.id),
+  };
+  const hasPools = data.config.format !== 'bracket';
+  const hasBracket = data.config.format !== 'pools';
+  const tabs: { id: Tab; label: string }[] = [
+    ...(locked ? [] : [{ id: 'matchs' as Tab, label: 'Matchs' }]),
+    ...(hasPools ? [{ id: 'poules' as Tab, label: 'Poules' }] : []),
+    ...(hasBracket ? [{ id: 'tableau' as Tab, label: 'Tableau' }] : []),
+    { id: 'classement', label: 'Classement' },
+    { id: 'joueurs', label: 'Joueurs' },
+  ];
+  const active: Tab = tab && tabs.some((t) => t.id === tab) ? tab : locked ? 'classement' : rec.status === 'draft' ? (hasPools ? 'poules' : 'joueurs') : 'matchs';
+  const scoreMatch = scoreFor ? view.matches.find((m) => m.id === scoreFor) : undefined;
+  const pct = view.total ? Math.round((view.played / view.total) * 100) : 0;
+
+  return (
+    <Ctx.Provider value={ctx}>
+      <PageHeader
+        title={rec.name}
+        back="/tournois"
+        actions={
+          <button type="button" aria-label="Réglages du tournoi" onClick={() => setSettings(true)} className="flex size-11 items-center justify-center rounded-full text-xl hover:bg-slate-200 dark:hover:bg-slate-800">
+            ⚙️
+          </button>
+        }
+      />
+      <div className="mb-3">
+        <div className="flex items-center justify-between gap-3 text-sm">
+          <span className="shrink-0 whitespace-nowrap font-semibold">
+            {view.played}/{view.total} matchs
+          </span>
+          <span className="min-w-0 truncate text-right text-slate-500">
+            {ctx.group?.name} · {data.entrants.length} joueurs · {data.config.tables} tables
+          </span>
+        </div>
+        <div className="mt-1 h-3 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Avancement du tournoi">
+          <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+      <div role="tablist" className="no-print sticky top-14 z-10 -mx-4 mb-4 flex gap-1 overflow-x-auto bg-slate-50/95 px-4 py-2 backdrop-blur dark:bg-[#0b1220]/95">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            type="button"
+            aria-selected={active === t.id}
+            onClick={() => setTab(t.id)}
+            className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-bold ${active === t.id ? 'bg-brand-600 text-white' : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {active === 'matchs' && <QueueTab />}
+      {active === 'poules' && <PoolsTab />}
+      {active === 'tableau' && <BracketTab />}
+      {active === 'classement' && <StandingsTab />}
+      {active === 'joueurs' && <PlayersTab />}
+      {scoreMatch && <ScoreDialog key={scoreMatch.id} match={scoreMatch} onClose={() => setScoreFor(null)} />}
+      {settings && <SettingsDialog onClose={() => setSettings(false)} />}
+    </Ctx.Provider>
+  );
+}
