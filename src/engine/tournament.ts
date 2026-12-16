@@ -224,6 +224,7 @@ function computeBracket(ctx: Ctx, plan: BracketPlan, seeds: (PlayerId | undefine
     const m: MatchView = {
       id: `br:${node.id}`,
       phase: node.kind === 'prelim' ? 'prelim' : 'bracket',
+      main: node.main,
       label: nodeLabel(node, realLo, realHi),
       order: node.depth,
       bestOf: bestOfFor(ctx.data, 'bracket'),
