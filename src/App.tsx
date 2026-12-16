@@ -1,8 +1,14 @@
 import type { ReactNode } from 'react';
 import { href, useRoute } from './lib/router';
+import { DialogHost } from './ui/dialogs';
+import { Empty } from './ui/kit';
+import { HomePage } from './pages/HomePage';
+import { GroupsPage } from './pages/GroupsPage';
+import { PlayersPage } from './pages/PlayersPage';
+import { PlayerPage } from './pages/PlayerPage';
 
 const tabs = [
-  { to: '/', label: 'Accueil', icon: '🏠', match: (p: string) => p === '/' },
+  { to: '/', label: 'Accueil', icon: '🏠', match: (p: string) => p === '/' || p.startsWith('/saisons') || p.startsWith('/reglages') },
   { to: '/groupes', label: 'Groupes', icon: '🗂️', match: (p: string) => p.startsWith('/groupes') },
   { to: '/joueurs', label: 'Joueurs', icon: '👥', match: (p: string) => p.startsWith('/joueurs') },
   { to: '/tournois', label: 'Tournois', icon: '🏓', match: (p: string) => p.startsWith('/tournois') },
@@ -27,7 +33,9 @@ function Shell({ children }: { children: ReactNode }) {
                     active ? 'text-brand-600 dark:text-brand-400' : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
-                  <span aria-hidden className="text-xl">{t.icon}</span>
+                  <span aria-hidden className="text-xl">
+                    {t.icon}
+                  </span>
                   {t.label}
                 </a>
               </li>
@@ -35,16 +43,34 @@ function Shell({ children }: { children: ReactNode }) {
           })}
         </ul>
       </nav>
+      <DialogHost />
     </div>
   );
 }
 
+function Router() {
+  const { segments } = useRoute();
+  const [s0, s1] = segments;
+  switch (s0) {
+    case undefined:
+      return <HomePage />;
+    case 'groupes':
+      return <GroupsPage />;
+    case 'joueurs':
+      return s1 ? <PlayerPage id={s1} /> : <PlayersPage />;
+    default:
+      return (
+        <div className="pt-6">
+          <Empty>Page introuvable.</Empty>
+        </div>
+      );
+  }
+}
+
 export function App() {
-  const route = useRoute();
   return (
     <Shell>
-      <h1 className="pt-6 text-2xl font-bold">Tournois TT</h1>
-      <p className="mt-2 text-slate-500">Page « {route.path} » en construction.</p>
+      <Router />
     </Shell>
   );
 }
