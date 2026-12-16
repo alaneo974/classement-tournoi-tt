@@ -63,7 +63,7 @@ const inputCls =
   'w-full min-h-12 rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100';
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={`${inputCls} ${props.className ?? ''}`} />;
+  return <input {...props} data-autofocus={props.autoFocus ? '' : undefined} className={`${inputCls} ${props.className ?? ''}`} />;
 }
 
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -108,7 +108,10 @@ export function Modal({ open, onClose, title, children, footer }: { open: boolea
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      d.showModal();
+      requestAnimationFrame(() => d.querySelector<HTMLElement>('[data-autofocus]')?.focus());
+    }
     if (!open && d.open) d.close();
   }, [open]);
   return (
