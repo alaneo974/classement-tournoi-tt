@@ -10,6 +10,7 @@ import {
   computeView,
   createTournament,
   dependentPlayedMatches,
+  movePlayer,
   purgeStale,
   recordResult,
   removeEntrant,
@@ -27,13 +28,14 @@ const FORMATS: [string, TournamentConfig][] = [
   ['tableau intégral', cfg({ format: 'bracket', integral: true })],
   ['tableau intégral (exemptions)', cfg({ format: 'bracket', integral: true, oddPolicy: 'byes' })],
   ['tableau intégral (barrages)', cfg({ format: 'bracket', integral: true, oddPolicy: 'barrage' })],
-  ['poules + tableau intégral (2 qualifiés)', cfg({ format: 'pools_bracket', integral: true, qualifiersPerPool: 2 })],
-  ['poules + tableau intégral (tous)', cfg({ format: 'pools_bracket', integral: true, qualifiersPerPool: 0 })],
-  ['poules + tableau intégral (1 qualifié)', cfg({ format: 'pools_bracket', integral: true, qualifiersPerPool: 1 })],
+  ['poules + barrages + tableaux supérieur et inférieur', cfg({ format: 'pools_bracket' })],
+  ['ancienne règle : poules + tableau intégral (2 qualifiés)', cfg({ format: 'pools_bracket', scheme: undefined, integral: true, qualifiersPerPool: 2 })],
+  ['ancienne règle : poules + tableau intégral (tous)', cfg({ format: 'pools_bracket', scheme: undefined, integral: true, qualifiersPerPool: 0 })],
+  ['ancienne règle : poules + tableau intégral (1 qualifié)', cfg({ format: 'pools_bracket', scheme: undefined, integral: true, qualifiersPerPool: 1 })],
 ];
 const SINGLE: [string, TournamentConfig][] = [
   ['élimination directe simple', cfg({ format: 'bracket', integral: false })],
-  ['poules + élimination directe', cfg({ format: 'pools_bracket', integral: false, qualifiersPerPool: 2 })],
+  ['ancienne règle : poules + élimination directe', cfg({ format: 'pools_bracket', scheme: undefined, integral: false, qualifiersPerPool: 2 })],
 ];
 
 function expectIntegral(st: Standing[], n: number, ids: string[]) {
@@ -89,8 +91,8 @@ describe('simulation complète de 3 à 32 joueurs', () => {
     expect(view.standings![2].playerId).toBe(third.winner);
   });
 
-  it('poules + tableau : les 1ers de poule sont les meilleures têtes de série du tableau', () => {
-    const { data } = simulate(cfg({ format: 'pools_bracket', qualifiersPerPool: 2 }), 16, { seed: 5 });
+  it('ancienne règle : les 1ers de poule sont les meilleures têtes de série du tableau', () => {
+    const { data } = simulate(cfg({ format: 'pools_bracket', scheme: undefined, qualifiersPerPool: 2 }), 16, { seed: 5 });
     const view = computeView(data);
     const firsts = new Set(view.pools.map((p) => p.rows[0].id));
     const firstRound = view.bracket.filter((m) => m.order === 1);
@@ -101,8 +103,8 @@ describe('simulation complète de 3 à 32 joueurs', () => {
     for (const m of firstRound) expect(poolOf.get(m.a!)).not.toBe(poolOf.get(m.b!));
   });
 
-  it('poules + tableau : les non-qualifiés sont classés après les qualifiés', () => {
-    const { data } = simulate(cfg({ format: 'pools_bracket', qualifiersPerPool: 2 }), 11, { seed: 9 });
+  it('ancienne règle : les non-qualifiés sont classés après les qualifiés', () => {
+    const { data } = simulate(cfg({ format: 'pools_bracket', scheme: undefined, qualifiersPerPool: 2 }), 11, { seed: 9 });
     const view = computeView(data);
     const thirds = view.pools.map((p) => p.rows[2]?.id).filter(Boolean);
     const places = thirds.map((id) => view.standings!.find((s) => s.playerId === id)!.place);
@@ -223,6 +225,16 @@ describe('correction d’un score', () => {
     const v = computeView(d);
     expect(v.issues.some((i) => i.level === 'info')).toBe(true);
     expect(Object.keys(purgeStale(d, v).results)).toHaveLength(0);
+  });
+});
+
+describe('modification manuelle des poules', () => {
+  it('déplace un joueur, refuse une poule de départ trop petite', () => {
+    const data = createTournament(cfg({ format: 'pools_bracket' }), makeEntrants(16), mulberry32(1));
+    expect(data.pools.map((p) => p.length)).toEqual([4, 4, 4, 4]);
+    const moved = movePlayer(data, data.pools[0][3], 1)!;
+    expect(moved.pools.map((p) => p.length)).toEqual([3, 5, 4, 4]);
+    expect(movePlayer(moved, moved.pools[0][0], 2)).toBeNull();
   });
 });
 

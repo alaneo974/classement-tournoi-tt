@@ -51,7 +51,7 @@ export function seedPositions(size: number): number[] {
   return list;
 }
 
-/** Choix entre barrages (matchs préliminaires) et exemptions pour n joueurs non puissance de 2. */
+/** Choix entre tours préliminaires et exemptions pour n joueurs non puissance de 2. */
 export function prefersBarrage(n: number, policy: OddPolicy): boolean {
   if (isPow2(n)) return false;
   if (policy === 'barrage') return true;
@@ -61,6 +61,20 @@ export function prefersBarrage(n: number, policy: OddPolicy): boolean {
 }
 
 export function buildBracket(n: number, integral: boolean, policy: OddPolicy): BracketPlan {
+  return build(n, { integral, policy });
+}
+
+interface BuildOpts {
+  integral: boolean;
+  policy: OddPolicy;
+  /** têtes de série autorisées à être exemptées d'un tour (sinon : toutes) */
+  eligible?: (seed: number) => boolean;
+  /** en mode « éligibles » : utiliser des exemptions plutôt que des tours préliminaires quand c'est possible */
+  preferByes?: boolean;
+}
+
+function build(n: number, opts: BuildOpts): BracketPlan {
+  const { integral, policy } = opts;
   const nodes: BNode[] = [];
   const placements: Placement[] = [];
   const firstPairs: [number, number][] = [];
@@ -90,29 +104,9 @@ export function buildBracket(n: number, integral: boolean, policy: OddPolicy): B
     else for (const l of losers) placements.push({ src: l, lo: lo + S / 2, hi: lo + S - 1 });
   };
 
-  /** classement de m entrées triées par force (m quelconque) */
-  const place = (entries: Src[], lo: number, path: string, depth: number, main: boolean) => {
+  /** tableau complété par des exemptions (les meilleures entrées sont exemptées) */
+  const withByes = (entries: Src[], lo: number, path: string, depth: number, main: boolean) => {
     const m = entries.length;
-    if (m === 0) return;
-    if (m === 1) {
-      placements.push({ src: entries[0], lo, hi: lo });
-      return;
-    }
-    if (!isPow2(m) && prefersBarrage(m, policy)) {
-      const P = pow2Floor(m);
-      const x = m - P;
-      const next: Src[] = entries.slice(0, P - x);
-      const losers: Src[] = [];
-      for (let j = 0; j < x; j++) {
-        const id = add({ id: `${path}B.${j}`, a: entries[P - x + j], b: entries[m - 1 - j], kind: 'prelim', depth, lo, hi: lo + m - 1, size: m, main });
-        next.push({ t: 'win', m: id });
-        losers.push({ t: 'lose', m: id });
-      }
-      place(next, lo, `${path}`, depth + 1, main);
-      if (integral) place(losers, lo + P, `${path}BL`, depth + 1, false);
-      else for (const l of losers) placements.push({ src: l, lo: lo + P, hi: lo + m - 1 });
-      return;
-    }
     const S = isPow2(m) ? m : pow2Floor(m) * 2;
     const padded: Src[] = Array.from({ length: S }, (_, i) => entries[i] ?? { t: 'bye' });
     arranged(
@@ -124,14 +118,80 @@ export function buildBracket(n: number, integral: boolean, policy: OddPolicy): B
     );
   };
 
-  place(
-    Array.from({ length: n }, (_, i) => ({ t: 'seed', seed: i + 1 }) as Src),
-    1,
-    'T',
-    1,
-    true,
-  );
+  /**
+   * Tour préliminaire : les entrées `skip` (indices) attendent, les autres s'affrontent
+   * (la meilleure contre la moins bonne). Les vainqueurs rejoignent les exemptés, triés par force.
+   */
+  const reduce = (entries: Src[], skip: number[], lo: number, path: string, depth: number, main: boolean, eligibleMode: boolean) => {
+    const m = entries.length;
+    const skipSet = new Set(skip);
+    const rest = entries.map((_, i) => i).filter((i) => !skipSet.has(i));
+    const y = rest.length / 2;
+    const next: { src: Src; rank: number }[] = skip.map((i) => ({ src: entries[i], rank: i }));
+    const losers: Src[] = [];
+    for (let j = 0; j < y; j++) {
+      const id = add({ id: `${path}B.${j}`, a: entries[rest[j]], b: entries[rest[rest.length - 1 - j]], kind: 'prelim', depth, lo, hi: lo + m - 1, size: m, main });
+      next.push({ src: { t: 'win', m: id }, rank: rest[j] });
+      losers.push({ t: 'lose', m: id });
+    }
+    next.sort((x, z) => x.rank - z.rank);
+    const nextSrc = next.map((x) => x.src);
+    // le tour suivant ne réutilise le même chemin que s'il est complet (identifiants stables du tableau seul)
+    const nextPath = isPow2(nextSrc.length) ? path : `${path}R`;
+    place(nextSrc, eligibleMode ? nextSrc.map(() => true) : null, lo, nextPath, depth + 1, main);
+    if (integral) place(losers, eligibleMode ? losers.map(() => true) : null, lo + nextSrc.length, `${path}BL`, depth + 1, false);
+    else for (const l of losers) placements.push({ src: l, lo: lo + nextSrc.length, hi: lo + m - 1 });
+  };
+
+  /** classement de m entrées triées par force (m quelconque) ; `elig` : exemptions autorisées (mode « éligibles ») */
+  const place = (entries: Src[], elig: boolean[] | null, lo: number, path: string, depth: number, main: boolean) => {
+    const m = entries.length;
+    if (m === 0) return;
+    if (m === 1) {
+      placements.push({ src: entries[0], lo, hi: lo });
+      return;
+    }
+    if (isPow2(m)) return withByes(entries, lo, path, depth, main);
+    const P = pow2Floor(m);
+    const s = 2 * P - m; // entrées qui attendent le tour suivant
+    if (!elig) {
+      if (prefersBarrage(m, policy)) reduce(entries, Array.from({ length: s }, (_, i) => i), lo, path, depth, main, false);
+      else withByes(entries, lo, path, depth, main);
+      return;
+    }
+    const eligIdx = elig.flatMap((e, i) => (e ? [i] : []));
+    if (eligIdx.length >= s) {
+      if (opts.preferByes && elig.slice(0, s).every(Boolean)) withByes(entries, lo, path, depth, main);
+      else reduce(entries, eligIdx.slice(0, s), lo, path, depth, main, true);
+      return;
+    }
+    // pas assez d'entrées exemptables : un tour préliminaire plus large, puis on recommence
+    let k = eligIdx.length;
+    if ((m - k) % 2) k--;
+    const skip = k >= 0 ? eligIdx.slice(0, k) : [0];
+    reduce(entries, skip, lo, path, depth, main, true);
+  };
+
+  const seeds = Array.from({ length: n }, (_, i) => ({ t: 'seed', seed: i + 1 }) as Src);
+  place(seeds, opts.eligible ? seeds.map((_, i) => opts.eligible!(i + 1)) : null, 1, 'T', 1, true);
   return { n, nodes, placements, firstPairs };
+}
+
+/** Nombre de matchs réellement joués d'un plan (hors exemptions). */
+export function realMatchCount(plan: BracketPlan): number {
+  const isBye = staticByes(plan);
+  return plan.nodes.filter((x) => !isBye(x.a) && !isBye(x.b)).length;
+}
+
+/**
+ * Tableau à classement intégral où seules certaines têtes de série peuvent être exemptées
+ * (les qualifiés d'office, jamais un joueur qui sort d'un barrage). Entre tours préliminaires
+ * et exemptions, retient la structure qui fait jouer le moins de matchs.
+ */
+export function buildClassification(n: number, eligible: (seed: number) => boolean): BracketPlan {
+  const prelim = build(n, { integral: true, policy: 'barrage', eligible });
+  const byes = build(n, { integral: true, policy: 'byes', eligible, preferByes: true });
+  return realMatchCount(byes) < realMatchCount(prelim) ? byes : prelim;
 }
 
 /** Sources qui sont statiquement des exemptions (connues sans aucun résultat). */
@@ -176,11 +236,11 @@ export function compressPlaces(plan: BracketPlan): Map<Placement, { lo: number; 
   return out;
 }
 
-const ROUND_NAMES: Record<number, string> = { 2: 'Finale', 4: 'Demi-finale', 8: 'Quart de finale', 16: '8e de finale', 32: '16e de finale', 64: '32e de finale' };
+export const ROUND_NAMES: Record<number, string> = { 2: 'Finale', 4: 'Demi-finale', 8: 'Quart de finale', 16: '8e de finale', 32: '16e de finale', 64: '32e de finale' };
 
 /** Libellé lisible d'un match, à partir des places réelles en jeu. */
 export function nodeLabel(node: BNode, realLo: number, realHi: number): string {
-  if (node.kind === 'prelim') return node.main ? 'Barrage' : `Barrage places ${realLo}-${realHi}`;
+  if (node.kind === 'prelim') return node.main ? 'Tour préliminaire' : `Préliminaire places ${realLo} à ${realHi}`;
   if (node.main) return ROUND_NAMES[node.size] ?? `Tour de ${node.size}`;
   if (realHi - realLo === 1) return realLo === 3 ? 'Match pour la 3e place' : `Places ${realLo}-${realHi}`;
   return `Places ${realLo} à ${realHi}`;

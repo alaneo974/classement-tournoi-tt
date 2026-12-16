@@ -5,16 +5,78 @@ import type { MatchResult, PlayerId, PoolRow, PoolTie } from './types';
 export const POOL_MIN = 3;
 export const POOL_MAX = 6;
 
-/** Tailles de poules équilibrées (écart ≤ 1, les plus grandes d'abord) pour k poules. */
+/**
+ * Tailles de poules équilibrées (écart ≤ 1) pour k poules. Les plus grandes sont les dernières :
+ * les meilleures têtes de série (poules A, B…) jouent ainsi un peu moins de matchs.
+ */
 export function sizesFor(n: number, k: number): number[] {
   const base = Math.floor(n / k);
   const rem = n % k;
-  return Array.from({ length: k }, (_, i) => base + (i < rem ? 1 : 0));
+  return Array.from({ length: k }, (_, i) => base + (i >= k - rem ? 1 : 0));
+}
+
+/** Règle du nombre de poules du format « poules + tableau » (paramétrable). */
+export interface PoolRule {
+  /** nombre de poules visé (4 par défaut) */
+  target: number;
+  min: number;
+  max: number;
+}
+
+export const DEFAULT_POOL_RULE: PoolRule = { target: 4, min: POOL_MIN, max: POOL_MAX };
+
+/** k poules équilibrées de n joueurs respectent-elles les tailles min et max ? */
+export function fitsRule(n: number, k: number, rule: PoolRule = DEFAULT_POOL_RULE): boolean {
+  return k >= 1 && k <= n && Math.floor(n / k) >= rule.min && Math.ceil(n / k) <= rule.max;
 }
 
 /**
- * Meilleure répartition automatique : poules de 3 à 6, tailles équilibrées, en préférant
- * des poules de 3-4 joueurs, puis le moins de poules possible (plus de matchs par joueur).
+ * Nombre de poules par défaut du format « poules + tableau » : la cible (4) dès que possible ;
+ * sinon on divise par 2 (trop peu de joueurs : 2 puis 1 poule) ou on multiplie par 2
+ * (trop de joueurs : 8, 16… poules). Avec la règle par défaut :
+ * 3-5 → 1, 6-11 → 2, 12-24 → 4, 25-48 → 8, 49-96 → 16.
+ */
+export function defaultPoolCount(n: number, rule: PoolRule = DEFAULT_POOL_RULE): number {
+  if (n <= 0) return 0;
+  if (fitsRule(n, rule.target, rule)) return rule.target;
+  if (Math.ceil(n / rule.target) > rule.max) {
+    for (let k = rule.target * 2; k <= n; k *= 2) {
+      if (fitsRule(n, k, rule)) return k;
+      if (Math.floor(n / k) < rule.min) break;
+    }
+  } else {
+    for (let k = Math.floor(rule.target / 2); k >= 1; k = Math.floor(k / 2)) {
+      if (fitsRule(n, k, rule)) return k;
+      if (k === 1) break;
+    }
+  }
+  // repli : nombre de poules valide le plus proche de la cible, sinon une seule poule
+  const valid = Array.from({ length: n }, (_, i) => i + 1).filter((k) => fitsRule(n, k, rule));
+  valid.sort((x, y) => Math.abs(x - rule.target) - Math.abs(y - rule.target) || y - x);
+  return valid[0] ?? 1;
+}
+
+/** Tailles des poules du format « poules + tableau » (nombre imposé ou règle par défaut). */
+export function bracketPoolSizes(n: number, poolCount?: number, rule: PoolRule = DEFAULT_POOL_RULE): number[] {
+  if (n <= 0) return [];
+  const k = poolCount && poolCount >= 1 && poolCount <= n ? poolCount : defaultPoolCount(n, rule);
+  return sizesFor(n, k);
+}
+
+/** Avertissements quand une composition de poules sort de la règle (acceptée quand même). */
+export function poolShapeWarnings(pools: PlayerId[][], rule: PoolRule = DEFAULT_POOL_RULE, names = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'): string[] {
+  const out: string[] = [];
+  pools.forEach((p, i) => {
+    if (p.length < rule.min || p.length > rule.max) out.push(`La poule ${names[i]} compte ${p.length} joueurs (règle : ${rule.min} à ${rule.max}).`);
+  });
+  const sizes = pools.map((p) => p.length);
+  if (sizes.length > 1 && Math.max(...sizes) - Math.min(...sizes) > 1) out.push(`Poules déséquilibrées : de ${Math.min(...sizes)} à ${Math.max(...sizes)} joueurs (écart maximal conseillé : 1).`);
+  return out;
+}
+
+/**
+ * Répartition automatique du format « poules seules » : poules de 3 à 6, tailles équilibrées,
+ * en préférant des poules de 3-4 joueurs, puis le moins de poules possible.
  */
 export function poolSizes(n: number, poolCount?: number): number[] {
   if (n <= 0) return [];
@@ -32,12 +94,9 @@ export function poolSizes(n: number, poolCount?: number): number[] {
 }
 
 /** Nombres de poules possibles (tailles 3 à 6) pour proposer un choix manuel. */
-export function possiblePoolCounts(n: number): number[] {
+export function possiblePoolCounts(n: number, rule: PoolRule = DEFAULT_POOL_RULE): number[] {
   const out: number[] = [];
-  for (let k = 1; k <= Math.floor(n / 2); k++) {
-    const s = sizesFor(n, k);
-    if (s.every((x) => x >= POOL_MIN && x <= POOL_MAX)) out.push(k);
-  }
+  for (let k = 1; k <= n; k++) if (fitsRule(n, k, rule)) out.push(k);
   return out.length ? out : [1];
 }
 

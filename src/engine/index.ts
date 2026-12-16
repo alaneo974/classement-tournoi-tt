@@ -2,6 +2,7 @@ export * from './types';
 export * from './match';
 export * from './points';
 export * from './pools';
+export * from './barrages';
 export * from './bracket';
 export * from './tournament';
 export * from './scheduler';

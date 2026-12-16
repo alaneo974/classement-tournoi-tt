@@ -9,15 +9,16 @@ import { rankingImage, shareOrDownload } from '../../lib/shareImage';
 import { placeLabel } from './StandingsTab';
 import { confirmDialog, toast } from '../../ui/dialogs';
 import { Button, Empty, Field, Input, Modal, PageHeader } from '../../ui/kit';
+import { BarragesTab } from './BarragesTab';
 import { BracketTab } from './BracketTab';
 import { PlayersTab } from './PlayersTab';
 import { PoolsTab } from './PoolsTab';
 import { QueueTab } from './QueueTab';
 import { ScoreDialog } from './ScoreDialog';
-import { Ctx, useT, type TournamentCtx } from './shared';
+import { Ctx, PhaseBar, useT, type TournamentCtx } from './shared';
 import { StandingsTab } from './StandingsTab';
 
-type Tab = 'matchs' | 'poules' | 'tableau' | 'classement' | 'joueurs';
+type Tab = 'matchs' | 'poules' | 'barrages' | 'tableau' | 'classement' | 'joueurs';
 
 function SettingsDialog({ onClose }: { onClose: () => void }) {
   const ctx = useT();
@@ -58,15 +59,20 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       <div className="space-y-4">
         <div>
           <p className="mb-2 text-sm font-medium text-slate-600 dark:text-slate-300">Imprimer / PDF</p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {ctx.data.config.format !== 'bracket' && (
               <a className="flex min-h-12 items-center justify-center rounded-xl bg-slate-200 text-sm font-semibold dark:bg-slate-800" href={href(`/imprimer/tournoi/${ctx.rec.id}/poules`)}>
                 Poules
               </a>
             )}
-            {ctx.data.config.format !== 'pools' && (
+            {ctx.view.barrages.length > 0 && (
+              <a className="flex min-h-12 items-center justify-center rounded-xl bg-slate-200 text-sm font-semibold dark:bg-slate-800" href={href(`/imprimer/tournoi/${ctx.rec.id}/barrages`)}>
+                Barrages
+              </a>
+            )}
+            {ctx.data.config.format !== 'pools' && (ctx.view.bracket.length > 0 || !ctx.view.structure) && (
               <a className="flex min-h-12 items-center justify-center rounded-xl bg-slate-200 text-sm font-semibold dark:bg-slate-800" href={href(`/imprimer/tournoi/${ctx.rec.id}/tableau`)}>
-                Tableau
+                {ctx.view.structure ? 'Tableaux' : 'Tableau'}
               </a>
             )}
             <a className="flex min-h-12 items-center justify-center rounded-xl bg-slate-200 text-sm font-semibold dark:bg-slate-800" href={href(`/imprimer/tournoi/${ctx.rec.id}/classement`)}>
@@ -110,7 +116,9 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
         </Field>
         <p className="text-sm text-slate-500">
           Format : {ctx.data.config.format === 'pools' ? 'poules seules' : ctx.data.config.format === 'bracket' ? 'tableau' : 'poules + tableau'}
-          {ctx.data.config.format !== 'pools' && (ctx.data.config.integral ? ' à classement intégral' : ' en élimination directe')}
+          {ctx.view.structure
+            ? ' (barrages, tableaux supérieur et inférieur à classement intégral)'
+            : ctx.data.config.format !== 'pools' && (ctx.data.config.integral ? ' à classement intégral' : ' en élimination directe')}
           {' · '}poules au meilleur des {ctx.data.config.bestOfPools}, tableau au meilleur des {ctx.data.config.bestOfBracket}
         </p>
       </div>
@@ -160,7 +168,8 @@ export function TournamentPage({ id }: { id: string }) {
   const tabs: { id: Tab; label: string }[] = [
     ...(locked ? [] : [{ id: 'matchs' as Tab, label: 'Matchs' }]),
     ...(hasPools ? [{ id: 'poules' as Tab, label: 'Poules' }] : []),
-    ...(hasBracket ? [{ id: 'tableau' as Tab, label: 'Tableau' }] : []),
+    ...(view.barrages.length ? [{ id: 'barrages' as Tab, label: 'Barrages' }] : []),
+    ...(hasBracket && (view.bracket.length || !view.structure) ? [{ id: 'tableau' as Tab, label: view.structure ? 'Tableaux' : 'Tableau' }] : []),
     { id: 'classement', label: 'Classement' },
     { id: 'joueurs', label: 'Joueurs' },
   ];
@@ -191,6 +200,7 @@ export function TournamentPage({ id }: { id: string }) {
         <div className="mt-1 h-3 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Avancement du tournoi">
           <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
         </div>
+        <PhaseBar />
       </div>
       <div role="tablist" className="no-print sticky top-14 z-10 -mx-4 mb-4 flex gap-1 overflow-x-auto bg-slate-50/95 px-4 py-2 backdrop-blur dark:bg-[#0b1220]/95">
         {tabs.map((t) => (
@@ -208,6 +218,7 @@ export function TournamentPage({ id }: { id: string }) {
       </div>
       {active === 'matchs' && <QueueTab />}
       {active === 'poules' && <PoolsTab />}
+      {active === 'barrages' && <BarragesTab />}
       {active === 'tableau' && <BracketTab />}
       {active === 'classement' && <StandingsTab />}
       {active === 'joueurs' && <PlayersTab />}

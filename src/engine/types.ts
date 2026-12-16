@@ -1,4 +1,5 @@
 /** Types du moteur de tournoi (TypeScript pur, sans dépendance à l'interface). */
+import type { Structure } from './barrages';
 
 export type PlayerId = string;
 export type BestOf = 3 | 5 | 7;
@@ -24,8 +25,14 @@ export interface TournamentConfig {
   poolCount?: number;
   /** qualifiés par poule pour le tableau ; 0 = tous les joueurs */
   qualifiersPerPool: number;
-  /** nombre de joueurs non puissance de 2 : barrages (matchs préliminaires) ou exemptions */
+  /** nombre de joueurs non puissance de 2 : tours préliminaires ou exemptions (tableau seul) */
   oddPolicy: OddPolicy;
+  /**
+   * Règle de qualification du format « poules + tableau » :
+   * 'barrages' = qualifiés d'office, barrages croisés, tableaux supérieur et inférieur à classement intégral.
+   * Absent : ancienne règle (`qualifiersPerPool`), conservée pour les tournois créés avant.
+   */
+  scheme?: 'barrages';
 }
 
 export interface Entrant {
@@ -74,7 +81,12 @@ export interface TournamentData {
   live: Record<string, LiveMatch>;
 }
 
-export type MatchPhase = 'pool' | 'pool_barrage' | 'prelim' | 'bracket';
+/**
+ * pool : match de poule ; pool_barrage : match de départage d'une égalité parfaite en poule ;
+ * barrage : barrage croisé entre poules ; prelim / bracket : tableau (supérieur ou inférieur, voir `tier`) ;
+ * lower_pool : poule inférieure.
+ */
+export type MatchPhase = 'pool' | 'pool_barrage' | 'barrage' | 'prelim' | 'bracket' | 'lower_pool';
 export type MatchStatus = 'pending' | 'ready' | 'live' | 'done' | 'bye' | 'walkover';
 
 export interface MatchView {
@@ -95,8 +107,10 @@ export interface MatchView {
   winner?: PlayerId | null;
   loser?: PlayerId | null;
   live?: LiveMatch;
-  /** match du tableau principal (vers la 1re place) */
+  /** match du tableau principal (vers la 1re place du tableau) */
   main?: boolean;
+  /** partie du tournoi : tableau (ou poule) supérieur / inférieur */
+  tier?: 'upper' | 'lower';
   /** matchs dont dépendent les participants */
   deps: string[];
 }
@@ -147,9 +161,23 @@ export interface Issue {
   matchId?: string;
 }
 
+/** Sort d'un joueur à la sortie des poules (format « poules + tableau » avec barrages). */
+export type Role = 'direct' | 'barrage' | 'relegated';
+
 export interface TournamentView {
   pools: PoolView[];
+  /** barrages croisés entre poules */
+  barrages: MatchView[];
+  /** tableau (supérieur dans le format avec barrages) */
   bracket: MatchView[];
+  /** tableau inférieur (ou match unique de la partie basse) */
+  lower: MatchView[];
+  /** poule inférieure (partie basse de 3 à 6 joueurs) */
+  lowerPool: PoolView | null;
+  /** structure du format avec barrages (null pour les autres formats) */
+  structure: Structure | null;
+  /** qualifiés d'office, barragistes et relégués, dès que la poule est terminée */
+  roles: Record<PlayerId, Role>;
   matches: MatchView[];
   /** nombre de matchs à jouer (hors exemptions) et joués */
   total: number;

@@ -137,17 +137,56 @@ export function PublicPage() {
             </ul>
           </Card>
         ))}
-        {view.bracket.some((m) => m.status !== 'bye') && (
-          <Card title="Tableau">
+        {view.barrages.length > 0 && (
+          <Card title="Barrages">
             <ul className="divide-y divide-slate-800">
-              {view.bracket
-                .filter((m) => m.status !== 'bye')
-                .map((m) => (
-                  <div key={m.id}>
-                    <p className="pt-2 text-xs font-semibold text-slate-400">{m.label}</p>
-                    <ReadOnlyMatch m={m} name={tname} />
-                  </div>
-                ))}
+              {view.barrages.map((m) => (
+                <div key={m.id}>
+                  <p className="pt-2 text-xs font-semibold text-slate-400">{m.label}</p>
+                  <ReadOnlyMatch m={m} name={tname} />
+                </div>
+              ))}
+            </ul>
+          </Card>
+        )}
+        {[
+          { title: view.structure ? 'Tableau supérieur' : 'Tableau', ms: view.bracket },
+          { title: 'Tableau inférieur', ms: view.lower },
+        ]
+          .filter((b) => b.ms.some((m) => m.status !== 'bye'))
+          .map((b) => (
+            <Card key={b.title} title={b.title}>
+              <ul className="divide-y divide-slate-800">
+                {b.ms
+                  .filter((m) => m.status !== 'bye')
+                  .map((m) => (
+                    <div key={m.id}>
+                      <p className="pt-2 text-xs font-semibold text-slate-400">{m.label}</p>
+                      <ReadOnlyMatch m={m} name={tname} />
+                    </div>
+                  ))}
+              </ul>
+            </Card>
+          ))}
+        {view.lowerPool && (
+          <Card title="Poule inférieure">
+            <ol className="mb-2 text-sm">
+              {view.lowerPool.rows.map((r) => (
+                <li key={r.id} className="flex justify-between py-0.5">
+                  <span>
+                    {view.lowerPool!.complete ? `${r.rank}. ` : ''}
+                    {tname(r.id)}
+                  </span>
+                  <span className="text-slate-400">
+                    {r.wins} V · {r.setsFor}-{r.setsAgainst}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <ul className="divide-y divide-slate-800 border-t border-slate-800">
+              {view.lowerPool.matches.map((m) => (
+                <ReadOnlyMatch key={m.id} m={m} name={tname} />
+              ))}
             </ul>
           </Card>
         )}

@@ -60,3 +60,59 @@ export function MatchLine({ m, onClick, compact }: { m: MatchView; onClick?: () 
     <div className={cls}>{content}</div>
   );
 }
+
+export interface PhaseProgress {
+  id: 'pools' | 'barrages' | 'upper' | 'lower';
+  label: string;
+  played: number;
+  total: number;
+}
+
+const isPlayed = (m: MatchView) => m.status === 'done' || m.status === 'walkover';
+const count = (ms: MatchView[]) => {
+  const real = ms.filter((m) => m.status !== 'bye');
+  return { played: real.filter(isPlayed).length, total: real.length };
+};
+
+/** Avancement de chaque phase : Poules → Barrages → Tableau supérieur / partie basse. */
+export function phaseProgress(view: TournamentView): PhaseProgress[] {
+  const out: PhaseProgress[] = [];
+  if (view.pools.length) out.push({ id: 'pools', label: 'Poules', ...count(view.pools.flatMap((p) => p.matches)) });
+  if (view.barrages.length) out.push({ id: 'barrages', label: 'Barrages', ...count(view.barrages) });
+  if (view.bracket.length) out.push({ id: 'upper', label: view.structure ? 'Tableau supérieur' : 'Tableau', ...count(view.bracket) });
+  if (view.lowerPool) out.push({ id: 'lower', label: 'Poule inférieure', ...count(view.lowerPool.matches) });
+  else if (view.lower.length) out.push({ id: 'lower', label: view.structure?.lowerMode === 'match' ? 'Match de classement (bas)' : 'Tableau inférieur', ...count(view.lower) });
+  return out;
+}
+
+export const ROLE_LABEL = { direct: 'Qualifié d’office', barrage: 'Barrage', relegated: 'Partie basse' } as const;
+export const ROLE_TONE = { direct: 'green', barrage: 'amber', relegated: 'slate' } as const;
+
+/** Bandeau des phases avec leur avancement. */
+export function PhaseBar() {
+  const { view } = useT();
+  const phases = phaseProgress(view);
+  if (phases.length < 2) return null;
+  return (
+    <ol className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs" aria-label="Phases du tournoi">
+      {phases.map((p, i) => {
+        const done = p.total > 0 && p.played === p.total;
+        const started = p.played > 0;
+        const sep = i === 0 ? '' : p.id === 'lower' && phases[i - 1].id === 'upper' ? '/' : '→';
+        return (
+          <li key={p.id} className="flex items-center gap-1">
+            {sep && <span className="text-slate-400">{sep}</span>}
+            <span
+              className={`rounded-full px-2 py-0.5 font-semibold ${
+                done ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200' : started ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200' : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              {p.label} {p.played}/{p.total}
+              {done ? ' ✓' : ''}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

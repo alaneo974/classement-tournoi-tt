@@ -4,7 +4,20 @@ import { createTournamentRecord } from '../data/tournaments';
 import { computeRanking } from '../domain/rankings';
 import { playerName, type Player, type Season } from '../domain/types';
 import type { TournamentRecord } from '../domain/tournament';
-import { buildBracket, DEFAULT_CONFIG, poolSizes, possiblePoolCounts, prefersBarrage, type BestOf, type Format, type OddPolicy, type TournamentConfig } from '../engine';
+import {
+  buildBracket,
+  buildClassification,
+  DEFAULT_CONFIG,
+  poolSizesFor,
+  possiblePoolCounts,
+  prefersBarrage,
+  realMatchCount,
+  structureFor,
+  type BestOf,
+  type Format,
+  type OddPolicy,
+  type TournamentConfig,
+} from '../engine';
 import { navigate } from '../lib/router';
 import { toast } from '../ui/dialogs';
 import { Alert, Button, Card, Checkbox, Field, Input, PageHeader, Segmented, Select } from '../ui/kit';
@@ -15,16 +28,30 @@ const NONE_T: TournamentRecord[] = [];
 
 type FormatChoice = 'pools' | 'bracket' | 'pools_bracket' | 'single';
 const FORMATS: { value: FormatChoice; title: string; desc: string }[] = [
-  { value: 'pools_bracket', title: 'Poules + tableau', desc: 'Poules puis tableau à classement intégral (chaque place est jouée).' },
+  {
+    value: 'pools_bracket',
+    title: 'Poules + tableau',
+    desc: '4 poules si possible, barrages croisés, puis tableau supérieur et partie basse à classement intégral (une place unique pour chacun).',
+  },
   { value: 'pools', title: 'Poules seules', desc: 'Tout se joue en poules ; classement par place en poule puis résultats.' },
   { value: 'bracket', title: 'Tableau seul', desc: 'Tableau à classement intégral : une place unique pour chacun.' },
   { value: 'single', title: 'Élimination directe', desc: 'Tableau simple : les perdants d’un même tour sont ex æquo.' },
 ];
 
-function toConfig(choice: FormatChoice, singleAfterPools: boolean): Pick<TournamentConfig, 'format' | 'integral'> {
+function toConfig(choice: FormatChoice): Pick<TournamentConfig, 'format' | 'integral'> {
   if (choice === 'single') return { format: 'bracket', integral: false };
-  if (choice === 'pools_bracket') return { format: 'pools_bracket', integral: !singleAfterPools };
   return { format: choice as Format, integral: true };
+}
+
+/** Résumé du format « poules + tableau » : barrages, tailles et matchs des deux parties. */
+function schemeSummary(sizes: number[]) {
+  const st = structureFor(sizes);
+  if (st.pools < 2) return null;
+  const upperMatches = realMatchCount(buildClassification(st.upper, (s) => s <= st.direct));
+  const lowerMatches =
+    st.lowerMode === 'pool' ? (st.lower * (st.lower - 1)) / 2 : st.lowerMode === 'match' || st.lowerMode === 'bracket' ? realMatchCount(buildClassification(st.lower, (s) => s > st.pools)) : 0;
+  const lowerText = st.lowerMode === 'pool' ? `poule inférieure de ${st.lower}` : st.lowerMode === 'match' ? 'un match pour les 2 derniers' : `tableau inférieur de ${st.lower}`;
+  return { st, matches: st.barrages + upperMatches + lowerMatches, text: `${st.barrages} barrages · tableau supérieur de ${st.upper} (${st.direct} qualifiés d’office) · ${lowerText}` };
 }
 
 export function NewTournamentPage() {
@@ -38,7 +65,6 @@ export function NewTournamentPage() {
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [choice, setChoice] = useState<FormatChoice>('pools_bracket');
-  const [singleAfterPools, setSingleAfterPools] = useState(false);
   const [cfg, setCfg] = useState<TournamentConfig>(DEFAULT_CONFIG);
   const [drawMode, setDrawMode] = useState<'snake' | 'random' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -64,22 +90,24 @@ export function NewTournamentPage() {
   }
 
   const n = selected.size;
-  const fmt = toConfig(choice, singleAfterPools);
+  const fmt = toConfig(choice);
   const withPools = fmt.format !== 'bracket';
   const withBracket = fmt.format !== 'pools';
-  const sizes = withPools ? poolSizes(n, cfg.poolCount) : [];
+  const sizeCfg: TournamentConfig = { ...cfg, ...fmt };
+  const sizes = withPools ? poolSizesFor(sizeCfg, n) : [];
+  const autoSizes = withPools ? poolSizesFor({ ...sizeCfg, poolCount: undefined }, n) : [];
   const counts = possiblePoolCounts(n);
-  const qualifiers = withPools ? sizes.reduce((a, s) => a + (cfg.qualifiersPerPool > 0 ? Math.min(cfg.qualifiersPerPool, s) : s), 0) : n;
-  const plan = withBracket && qualifiers >= 2 ? buildBracket(qualifiers, fmt.integral, cfg.oddPolicy) : null;
+  const scheme = fmt.format === 'pools_bracket' ? schemeSummary(sizes) : null;
+  const plan = fmt.format === 'bracket' && n >= 2 ? buildBracket(n, fmt.integral, cfg.oddPolicy) : null;
   const poolMatches = sizes.reduce((a, s) => a + (s * (s - 1)) / 2, 0);
-  const bracketMatches = plan ? plan.nodes.length - plan.nodes.filter((x) => x.a.t === 'bye' || x.b.t === 'bye').length : 0;
+  const bracketMatches = plan ? realMatchCount(plan) : (scheme?.matches ?? 0);
   const minPlayers = withPools ? 3 : 2;
 
   const create = async () => {
     if (!group || n < minPlayers) return;
     setBusy(true);
     try {
-      const config: TournamentConfig = { ...cfg, ...fmt, drawMode: mode, poolCount: withPools ? cfg.poolCount : undefined };
+      const config: TournamentConfig = { ...cfg, ...fmt, drawMode: mode, poolCount: withPools ? cfg.poolCount : undefined, scheme: fmt.format === 'pools_bracket' ? 'barrages' : undefined };
       const entrants = [...selected].map((id) => {
         const p = players.find((x) => x.id === id)!;
         return { id, name: playerName(p), rating: rating(id) };
@@ -179,11 +207,6 @@ export function NewTournamentPage() {
               </button>
             ))}
           </div>
-          {choice === 'pools_bracket' && (
-            <div className="mt-2">
-              <Checkbox label="Tableau en élimination directe simple" description="Sans matchs de classement : perdants d’un même tour ex æquo." checked={singleAfterPools} onChange={setSingleAfterPools} />
-            </div>
-          )}
         </Card>
 
         <Card title="4. Réglages">
@@ -194,7 +217,7 @@ export function NewTournamentPage() {
               </Field>
             )}
             {withBracket && (
-              <Field label="Matchs de tableau au meilleur des">
+              <Field label={fmt.format === 'pools_bracket' ? 'Barrages et tableaux au meilleur des' : 'Matchs de tableau au meilleur des'}>
                 <Segmented<BestOf> value={cfg.bestOfBracket} onChange={(v) => setCfg({ ...cfg, bestOfBracket: v })} options={bestOfOptions} />
               </Field>
             )}
@@ -220,39 +243,32 @@ export function NewTournamentPage() {
               />
             </Field>
             {withPools && n >= 3 && (
-              <Field label="Nombre de poules">
+              <Field
+                label="Nombre de poules"
+                hint={
+                  fmt.format === 'pools_bracket'
+                    ? 'Par défaut 4 poules dès que possible (tailles de 3 à 6, écart de 1 au plus). Un nombre impair est accepté : barrages en rotation.'
+                    : undefined
+                }
+              >
                 <Select value={cfg.poolCount ?? ''} onChange={(e) => setCfg({ ...cfg, poolCount: e.target.value ? Number(e.target.value) : undefined })}>
-                  <option value="">Automatique ({poolSizes(n).join(' + ')})</option>
+                  <option value="">Automatique ({autoSizes.join(' + ')})</option>
                   {counts.map((k) => (
                     <option key={k} value={k}>
-                      {k} poule{k > 1 ? 's' : ''} ({poolSizes(n, k).join(' + ')})
+                      {k} poule{k > 1 ? 's' : ''} ({poolSizesFor({ ...sizeCfg, poolCount: k }, n).join(' + ')})
                     </option>
                   ))}
                 </Select>
               </Field>
             )}
-            {fmt.format === 'pools_bracket' && (
-              <Field label="Qualifiés par poule pour le tableau">
-                <Segmented
-                  value={cfg.qualifiersPerPool}
-                  onChange={(v) => setCfg({ ...cfg, qualifiersPerPool: v })}
-                  options={[
-                    { value: 1, label: '1' },
-                    { value: 2, label: '2' },
-                    { value: 3, label: '3' },
-                    { value: 0, label: 'Tous' },
-                  ]}
-                />
-              </Field>
-            )}
-            {withBracket && (
-              <Field label="Si le tableau n’est pas complet" hint="Auto : barrages s’ils sont moins nombreux que les exemptions.">
+            {fmt.format === 'bracket' && (
+              <Field label="Si le tableau n’est pas complet" hint="Auto : tours préliminaires s’ils sont moins nombreux que les exemptions.">
                 <Segmented<OddPolicy>
                   value={cfg.oddPolicy}
                   onChange={(v) => setCfg({ ...cfg, oddPolicy: v })}
                   options={[
                     { value: 'auto', label: 'Auto' },
-                    { value: 'barrage', label: 'Barrages' },
+                    { value: 'barrage', label: 'Préliminaires' },
                     { value: 'byes', label: 'Exemptions' },
                   ]}
                 />
@@ -265,7 +281,9 @@ export function NewTournamentPage() {
           <Alert tone="blue">
             <strong>{n} joueurs</strong>
             {withPools && ` · ${sizes.length} poule${sizes.length > 1 ? 's' : ''} (${sizes.join(' + ')}) · ${poolMatches} matchs de poule`}
-            {plan && ` · tableau de ${qualifiers}${!isPow2(qualifiers) ? (prefersBarrage(qualifiers, cfg.oddPolicy) ? ' avec barrages' : ' avec exemptions') : ''} · ${bracketMatches} matchs`}
+            {plan && ` · tableau de ${n}${!isPow2(n) ? (prefersBarrage(n, cfg.oddPolicy) ? ' avec tours préliminaires' : ' avec exemptions') : ''} · ${bracketMatches} matchs`}
+            {scheme && ` · ${scheme.text} · ${bracketMatches} matchs après les poules`}
+            {fmt.format === 'pools_bracket' && sizes.length === 1 && ' · poule unique : son classement est le classement final'}
             {` · environ ${Math.ceil((poolMatches + bracketMatches) / Math.max(1, Math.min(cfg.tables, Math.floor(n / 2))))} tours de table`}
           </Alert>
         )}
