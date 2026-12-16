@@ -59,15 +59,20 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       <div className="space-y-4">
         <div>
           <p className="mb-2 text-sm font-medium text-slate-600 dark:text-slate-300">Imprimer / PDF</p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {ctx.data.config.format !== 'bracket' && (
               <a className="flex min-h-12 items-center justify-center rounded-xl bg-slate-200 text-sm font-semibold dark:bg-slate-800" href={href(`/imprimer/tournoi/${ctx.rec.id}/poules`)}>
                 Poules
               </a>
             )}
-            {ctx.data.config.format !== 'pools' && (
+            {ctx.view.barrages.length > 0 && (
+              <a className="flex min-h-12 items-center justify-center rounded-xl bg-slate-200 text-sm font-semibold dark:bg-slate-800" href={href(`/imprimer/tournoi/${ctx.rec.id}/barrages`)}>
+                Barrages
+              </a>
+            )}
+            {ctx.data.config.format !== 'pools' && (ctx.view.bracket.length > 0 || !ctx.view.structure) && (
               <a className="flex min-h-12 items-center justify-center rounded-xl bg-slate-200 text-sm font-semibold dark:bg-slate-800" href={href(`/imprimer/tournoi/${ctx.rec.id}/tableau`)}>
-                Tableau
+                {ctx.view.structure ? 'Tableaux' : 'Tableau'}
               </a>
             )}
             <a className="flex min-h-12 items-center justify-center rounded-xl bg-slate-200 text-sm font-semibold dark:bg-slate-800" href={href(`/imprimer/tournoi/${ctx.rec.id}/classement`)}>

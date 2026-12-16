@@ -72,13 +72,60 @@ Ouvrez l'application dans Chrome, puis menu ⋮ → **Installer l'application** 
 
 1. **Poules seules** : classement final par place en poule (tous les 1ers, puis les 2es…), les joueurs de même place étant départagés entre poules par leurs résultats (ratio de victoires, de manches, de points, puis tête de série).
 2. **Tableau seul à classement intégral** : chaque perdant continue dans un tableau de classement ; chaque joueur obtient une place unique.
-3. **Poules + tableau à classement intégral** : les qualifiés (1, 2, 3 par poule ou tous) entrent dans le tableau ; les non-qualifiés sont classés ensuite selon leur place en poule.
-4. **Élimination directe simple** (option) : pas de matchs de classement, les perdants d'un même tour sont ex æquo.
+3. **Poules + tableau** (format par défaut) : poules, **barrages croisés**, puis **tableau supérieur** et **partie basse** à classement intégral (détails ci-dessous). Chaque joueur obtient une place unique de 1 à N.
+4. **Élimination directe simple** (option du tableau seul) : pas de matchs de classement, les perdants d'un même tour sont ex æquo.
+
+> Les tournois « poules + tableau » créés avant cette règle (« n qualifiés par poule ») restent affichés et calculés avec l'ancienne règle.
 
 ### Répartition en poules
 
-- Poules de **3 à 6** joueurs, tailles équilibrées (écart ≤ 1), en **préférant 3-4 joueurs**, puis le moins de poules possible (plus de matchs par joueur). Exemples : 7 → 4+3, 11 → 4+4+3, 17 → 4+4+3+3+3, 12 → 4+4+4. Le nombre de poules peut être imposé.
-- **Tirage en serpentin** selon le classement du groupe (par défaut quand un classement existe), sinon aléatoire. Les têtes de série sont réparties dans des poules différentes. Les joueurs peuvent ensuite être échangés entre poules.
+- **Poules + tableau : priorité à 4 poules.** Règle paramétrable (`defaultPoolCount`, cible 4, tailles 3 à 6) : on vise 4 poules, on divise par 2 s'il y a trop peu de joueurs, on multiplie par 2 s'il y en a trop.
+
+  | Joueurs (N) | Poules | Remarque |
+  |---|---|---|
+  | 3 à 5 | 1 | poule unique : son classement est le classement final |
+  | 6 à 11 | 2 | |
+  | 12 à 24 | 4 | cible par défaut |
+  | 25 à 48 | 8 | |
+  | 49 à 96 | 16 | |
+
+- Poules **équilibrées** (écart ≤ 1, tailles mixtes 3/4, 4/5 ou 5/6 acceptées). Les **plus grandes poules sont les dernières** dans l'ordre des têtes de série : les meilleures têtes de série jouent un peu moins de matchs. Exemple : 18 joueurs → 4 + 4 + 5 + 5.
+- Le nombre de poules peut être **forcé** à la création (tailles de 3 à 6), y compris un nombre impair.
+- **Poules seules** : poules de 3 à 6 en préférant 3-4 joueurs, puis le moins de poules possible.
+- **Tirage en serpentin** selon le classement du groupe (par défaut quand un classement existe), sinon aléatoire (ou sur option). Modification manuelle : **échange** de deux joueurs ou **déplacement** d'un joueur dans une autre poule ; une composition hors règle (taille hors 3-6, écart de plus de 1) est acceptée avec un avertissement.
+
+### Poules + tableau : qualification et barrages
+
+La règle s'applique **poule par poule**, selon sa taille :
+
+| Taille de la poule | Qualifiés d'office (tableau supérieur) | Barrage (H, L) | Partie basse directe |
+|---|---|---|---|
+| 3 ou 4 | 1er | 2e et 3e | 4e |
+| 5 ou 6 | 1er et 2e | 3e et 4e | 5e et 6e |
+
+- Chaque poule fournit **exactement 2 barragistes** : P poules → **P barrages**. Les qualifiés d'office et les relégués directs **jouent un match de moins** que les barragistes (affiché dans l'application).
+- **Barrages croisés** : les poules sont classées par force de leurs têtes de série (poule A = la plus forte). H = barragiste du haut, L = du bas.
+  - Nombre pair : H(i) contre L(P+1-i) et H(P+1-i) contre L(i). À 4 poules : **H1-L4, H4-L1, H2-L3, H3-L2**.
+  - Nombre impair (forcé) : miroir sur les poules extérieures tant qu'il en reste plus de 3, puis rotation sur les 3 centrales a, b, c : H_a-L_c, H_b-L_a, H_c-L_b.
+  - Deux joueurs d'une même poule ne se rencontrent **jamais** en barrage. Un barrage est connu dès que ses deux poules sont terminées et entre dans la file d'annonce.
+- Gagnant → **tableau supérieur** ; perdant → **partie basse**.
+
+### Tableau supérieur
+
+- Qualifiés d'office (têtes de série, classés par place en poule puis par résultats : victoires, manches, points) puis gagnants de barrage. Places **1 à N_sup**, classement intégral.
+- Taille non puissance de 2 : l'application compare tours préliminaires et exemptions et retient la structure qui fait jouer **le moins de matchs**. Les exemptions vont aux **meilleurs qualifiés d'office** ; un **gagnant de barrage n'a jamais d'exemption** (il vient de jouer). Exemple : 2 poules de 4 + 2 poules de 5 → 10 joueurs : les 6 qualifiés d'office attendent, les 4 gagnants de barrage jouent 2 matchs préliminaires.
+- Premier tour sans duel entre joueurs d'une même poule autant que possible.
+
+### Partie basse (M joueurs : perdants de barrage + relégués directs)
+
+| M | Forme |
+|---|---|
+| 0-1 | rien à jouer |
+| 2 | un match |
+| 3 à 6 | **poule unique** (jamais un tableau), départage officiel puis match de départage ou tirage au sort |
+| 7 et plus | **tableau inférieur** à classement intégral (exemptions réservées aux relégués directs) |
+
+Les places de la partie basse commencent à **N_sup + 1**. Exemple : 12 joueurs, 4 poules de 3 → 8 en haut, 4 en bas qui jouent une poule. Les **revanches** de poule sont acceptées dans la partie basse.
 
 ### Départage en poule
 
@@ -86,23 +133,28 @@ Ouvrez l'application dans Chrome, puis menu ⋮ → **Installer l'application** 
 2. Différence de manches
 3. Différence de points (si le détail des manches est saisi pour tous les matchs concernés)
 4. Confrontation directe entre les ex æquo (victoires, manches puis points entre eux), appliquée de nouveau aux sous-groupes
-5. Égalité parfaite persistante : **match de barrage** (2 joueurs) ou, en dernier recours, **tirage au sort** proposé à l'administrateur. Pour 3 joueurs en cycle parfait, saisir le détail des points suffit en général à départager.
+5. Égalité parfaite persistante : **match de départage** (2 joueurs) ou, en dernier recours, **tirage au sort** proposé à l'administrateur. Un classement ne reste jamais ex æquo.
 
-### Tableaux, barrages et exemptions
+### Tableaux, tours préliminaires et exemptions (tableau seul)
 
-- Placement standard des têtes de série (1 et 2 dans des moitiés opposées…). Après des poules : les 1ers sont les premières têtes de série, et deux joueurs d'une même poule ne se rencontrent pas au premier tour (dans la mesure du possible).
-- Nombre de joueurs non puissance de 2 : l'application compare le nombre de **barrages** (matchs préliminaires entre les têtes de série les plus basses, typiquement 2es contre 3es de poule) et le nombre d'**exemptions**. Les barrages sont privilégiés s'ils ne sont pas plus nombreux ; sinon les exemptions vont aux **meilleures têtes de série**. Le choix peut être forcé.
+- Placement standard des têtes de série (1 et 2 dans des moitiés opposées…).
+- Nombre de joueurs non puissance de 2 : l'application compare le nombre de **tours préliminaires** (entre les têtes de série les plus basses) et le nombre d'**exemptions**. Les préliminaires sont privilégiés s'ils ne sont pas plus nombreux ; sinon les exemptions vont aux **meilleures têtes de série**. Le choix peut être forcé.
 - Classement intégral : places 3-4, 5-8, 9-16… sont toutes jouées.
 
 ### Forfaits, absences et corrections
 
 - **Absent avant le début** (ex. 17e joueur absent) : « Absent » dans l'onglet Joueurs, le tirage est refait.
 - **Forfait / abandon en cours** : les matchs restants du joueur sont perdus par forfait avec le **score standard** (manches gagnées par l'adversaire, 11-0 à chaque manche) ; ses matchs déjà joués sont conservés.
-- **Correction d'un score** : les tours suivants sont recalculés ; si des matchs déjà joués en dépendent, l'application les liste et demande confirmation avant de les annuler.
+- **Correction d'un score** : les phases suivantes sont recalculées (poule → barrages → tableaux / poule inférieure) ; si des matchs déjà joués en dépendent, l'application les liste et demande confirmation avant de les annuler.
+- Les forfaits sont gérés dans toutes les phases, y compris barrages et poule inférieure.
 
 ### File d'annonce des matchs
 
-L'application remplit toutes les tables libres en parallèle, n'appelle jamais un joueur déjà sur une table, évite qu'un joueur qui vient de finir rejoue aussitôt (s'il existe une alternative), fait avancer en priorité les joueurs qui ont le plus de matchs restants, puis les tours du tableau dans l'ordre.
+L'application remplit toutes les tables libres en parallèle, n'appelle jamais un joueur déjà sur une table, évite qu'un joueur qui vient de finir rejoue aussitôt (s'il existe une alternative), fait passer les **barrages** en premier (ils débloquent les deux tableaux), puis les joueurs qui ont le plus de matchs restants, puis les tours des tableaux dans l'ordre.
+
+### Impression / PDF
+
+Feuilles de poules (avec le rappel de la qualification de chaque poule), barrages, tableaux (supérieur, puis tableau inférieur ou poule inférieure) et classement.
 
 ## Consultation par les joueurs (publication)
 
@@ -121,8 +173,9 @@ Variante sans GitHub : un instantané JSON hébergé n'importe où en HTTPS peut
 ```
 src/
 ├── engine/      Moteur de tournoi en TypeScript pur (aucune dépendance à l'interface)
-│   ├── pools.ts       répartition, serpentin, ordre des matchs, départage
-│   ├── bracket.ts     tableaux intégraux / élimination simple, barrages, exemptions
+│   ├── pools.ts       règle du nombre de poules, répartition, serpentin, ordre des matchs, départage
+│   ├── barrages.ts    qualification selon la taille de poule, barrages croisés, structure haut / bas
+│   ├── bracket.ts     tableaux intégraux / élimination simple, tours préliminaires, exemptions
 │   ├── tournament.ts  état complet calculé à partir des résultats, forfaits, corrections
 │   ├── scheduler.ts   file d'annonce des matchs par table
 │   ├── points.ts      barèmes, courbes, validation des chevauchements
@@ -144,7 +197,7 @@ Stack : TypeScript, React 19, Vite, vite-plugin-pwa (Workbox), Dexie (IndexedDB)
 npm test
 ```
 
-Les tests couvrent notamment : répartition en poules et serpentin pour **3 à 32 joueurs**, départage, structure des tableaux (places uniques de 1 à n, ex æquo cohérents), barrages et exemptions, **simulation de tournois complets de 3 à 32 joueurs pour chaque format** (chaque joueur obtient une place finale cohérente), forfaits en cours de tournoi, corrections de score, file d'annonce (tables, aucun joueur appelé deux fois), calcul des points et validation des plages, classements, import CSV, sauvegarde/restauration.
+Les tests couvrent notamment : format poules + tableau pour **chaque N de 3 à 48 et un échantillon jusqu'à 96** (nombre de poules, qualifiés d'office, barrages sans duel intra-poule pour 2 à 16 poules, tailles des tableaux, places uniques de 1 à N, aucune exemption pour un gagnant de barrage), poules mixtes, nombre impair de poules forcé, poule et tableau inférieurs, forfaits en poule / barrage / tableau / poule inférieure, corrections avec recalcul, répartition en poules et serpentin, départage, structure des tableaux (places uniques de 1 à n, ex æquo cohérents), barrages et exemptions, **simulation de tournois complets de 3 à 32 joueurs pour chaque format** (chaque joueur obtient une place finale cohérente), forfaits en cours de tournoi, corrections de score, file d'annonce (tables, aucun joueur appelé deux fois), calcul des points et validation des plages, classements, import CSV, sauvegarde/restauration.
 
 ## Intégration continue et déploiement
 

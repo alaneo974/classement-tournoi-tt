@@ -4,7 +4,7 @@ import { db } from '../data/db';
 import { useClub, useGroups, usePlayers, useSeasons, useTournaments } from '../data/hooks';
 import { computeRanking } from '../domain/rankings';
 import { playerName } from '../domain/types';
-import { computeView, roundRobinPairs, type MatchView, type PoolView, type TournamentData, type TournamentView } from '../engine';
+import { barrageRanks, computeView, directCount, roundRobinPairs, type MatchView, type PoolView, type TournamentData, type TournamentView } from '../engine';
 import { useRoute } from '../lib/router';
 import { placeLabel } from './tournament/StandingsTab';
 
@@ -28,10 +28,21 @@ function Sheet({ title, subtitle, children }: { title: string; subtitle?: string
 
 const cell = 'border border-black px-1.5 py-1 whitespace-nowrap';
 
-function PoolSheet({ pool, view, name, bestOf }: { pool: PoolView; view: TournamentView; name: (id: string) => string; bestOf: number }) {
+/** Rappel de la qualification d'une poule (format avec barrages). */
+function qualifNote(size: number): string {
+  const { h, l } = barrageRanks(size);
+  const dc = directCount(size);
+  const ord = (p: number) => (p === 1 ? '1er' : `${p}e`);
+  const direct = dc === 1 ? '1er qualifié d’office' : '1er et 2e qualifiés d’office';
+  const low = size > l ? ` · ${Array.from({ length: size - l }, (_, i) => ord(l + i + 1)).join(' et ')} en partie basse` : '';
+  return `${direct} pour le tableau supérieur · ${ord(h)} et ${ord(l)} en barrage${low}`;
+}
+
+function PoolSheet({ pool, view, name, bestOf, title }: { pool: PoolView; view: TournamentView; name: (id: string) => string; bestOf: number; title?: string }) {
   const players = pool.players;
+  const phase = pool.matches[0]?.phase ?? 'pool';
   const res = (x: string, y: string) => {
-    const m = view.matches.find((mm) => mm.phase === 'pool' && ((mm.a === x && mm.b === y) || (mm.a === y && mm.b === x)));
+    const m = view.matches.find((mm) => mm.phase === phase && ((mm.a === x && mm.b === y) || (mm.a === y && mm.b === x)));
     if (!m?.result) return '';
     if (m.result.walkover) return m.winner === x ? 'V wo' : 'F';
     const mine = m.a === x ? m.result.setsA : m.result.setsB;
@@ -42,8 +53,9 @@ function PoolSheet({ pool, view, name, bestOf }: { pool: PoolView; view: Tournam
   return (
     <section className="mb-8 break-inside-avoid">
       <h2 className="mb-2 text-xl font-bold">
-        Poule {pool.name} <span className="text-sm font-normal">(meilleur des {bestOf})</span>
+        {title ?? `Poule ${pool.name}`} <span className="text-sm font-normal">(meilleur des {bestOf})</span>
       </h2>
+      {view.structure && phase === 'pool' && view.pools.length > 1 && <p className="mb-2 text-xs">{qualifNote(players.length)}</p>}
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr>
@@ -123,8 +135,8 @@ function MatchBox({ m, name }: { m: MatchView; name: (id: string | null | undefi
   );
 }
 
-function BracketSheet({ view, name }: { view: TournamentView; name: (id: string | null | undefined) => string }) {
-  const visible = view.bracket.filter((m) => m.status !== 'bye');
+function BracketSheet({ matches, name }: { matches: MatchView[]; name: (id: string | null | undefined) => string }) {
+  const visible = matches.filter((m) => m.status !== 'bye');
   const main = visible.filter((m) => m.main);
   const rounds = [...new Set(main.map((m) => m.order))].sort((a, b) => a - b);
   const others = visible.filter((m) => !m.main);
@@ -178,12 +190,62 @@ function TournamentPrint({ id, what }: { id: string; what: string }) {
         ))}
       </Sheet>
     );
-  if (what === 'tableau')
+  if (what === 'barrages' && view.structure)
     return (
-      <Sheet title={`${rec.name} – Tableau`} subtitle={`${subtitle} · meilleur des ${data.config.bestOfBracket}`}>
-        <BracketSheet view={view} name={name} />
+      <Sheet title={`${rec.name} – Barrages`} subtitle={`${subtitle} · meilleur des ${data.config.bestOfBracket}`}>
+        <p className="mb-3 text-sm">
+          Gagnant : tableau supérieur (places 1 à {view.structure.upper}) · perdant : partie basse (places {view.structure.upper + 1} à {data.entrants.length}). Les
+          qualifiés d’office et les relégués directs ne jouent pas de barrage (un match de moins).
+        </p>
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr>
+              <th className={`${cell} text-left`}>Barrage</th>
+              <th className={`${cell} text-left`}>Joueur</th>
+              <th className={`${cell} text-left`}>Joueur</th>
+              <th className={`${cell} w-14`}>Table</th>
+              <th className={`${cell} w-48`}>Manches (points)</th>
+              <th className={`${cell} w-16`}>Score</th>
+            </tr>
+          </thead>
+          <tbody>
+            {view.barrages.map((m) => (
+              <tr key={m.id}>
+                <td className={cell}>{m.label.replace('Barrage ', '')}</td>
+                <td className={`${cell} whitespace-normal ${m.winner && m.winner === m.a ? 'font-bold' : ''}`}>{name(m.a)}</td>
+                <td className={`${cell} whitespace-normal ${m.winner && m.winner === m.b ? 'font-bold' : ''}`}>{name(m.b)}</td>
+                <td className={cell} />
+                <td className={cell} />
+                <td className={`${cell} text-center font-bold`}>{m.result ? (m.result.walkover ? 'forfait' : `${m.result.setsA}-${m.result.setsB}`) : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </Sheet>
     );
+  if (what === 'tableau') {
+    const st = view.structure;
+    const n = data.entrants.length;
+    return (
+      <Sheet title={`${rec.name} – ${st ? 'Tableaux' : 'Tableau'}`} subtitle={`${subtitle} · meilleur des ${data.config.bestOfBracket}`}>
+        {st && <h2 className="mb-2 text-xl font-bold">Tableau supérieur · places 1 à {st.upper}</h2>}
+        <BracketSheet matches={view.bracket} name={name} />
+        {st && view.lower.length > 0 && (
+          <div className="mt-8 break-before-page">
+            <h2 className="mb-2 text-xl font-bold">
+              {st.lowerMode === 'match' ? 'Partie basse' : 'Tableau inférieur'} · places {st.upper + 1} à {n}
+            </h2>
+            <BracketSheet matches={view.lower} name={name} />
+          </div>
+        )}
+        {st && view.lowerPool && (
+          <div className="mt-8 break-before-page">
+            <PoolSheet pool={view.lowerPool} view={view} name={name} bestOf={data.config.bestOfBracket} title={`Poule inférieure · places ${st.upper + 1} à ${n}`} />
+          </div>
+        )}
+      </Sheet>
+    );
+  }
   const rows = rec.standings ?? view.standings?.map((s) => ({ ...s, points: undefined as number | undefined })) ?? [];
   return (
     <Sheet title={`${rec.name} – Classement`} subtitle={subtitle}>
