@@ -1,8 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, getClub } from './db';
-import { addGroup, addPlayer, autoFixGroupScales, changePlayerGroup, createClub, createSeason, deleteGroup, importPlayers, listGroups, moveGroup } from './repo';
-import { validateScales } from '../engine/points';
+import { addGroup, addPlayer, changePlayerGroup, createClub, createSeason, deleteGroup, importPlayers, listGroups, moveGroup, nextSeasonName, resetSeason, resetSeasonPoints } from './repo';
 
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
@@ -29,15 +28,38 @@ describe('stockage local', () => {
     expect((await getClub())!.currentSeasonId).toBe(s3.id);
   });
 
-  it('ordonne, corrige et supprime les groupes', async () => {
+  it('saison suivante : joueurs conservés, nom proposé', async () => {
+    await createClub('C');
+    const p = await addPlayer({ firstName: 'A', lastName: 'B', groupIds: [] });
+    await createSeason(nextSeasonName('Saison 2025-2026'), true);
+    expect(nextSeasonName('Saison 2025-2026')).toBe('Saison 2026-2027');
+    expect(nextSeasonName('Été')).toMatch(/^Saison \d{4}-\d{4}$/);
+    expect(await db.players.get(p.id)).toBeTruthy();
+  });
+
+  it('remise à zéro des points et réinitialisation de la saison', async () => {
+    await createClub('C');
+    const first = (await getClub())!.currentSeasonId!;
+    const s2 = await createSeason('S2', false);
+    await db.tournaments.add({ id: 't', name: 't', date: '2026-01-01', seasonId: s2.id, groupId: 'g', status: 'finished', data: {}, createdAt: '2026-01-01' });
+    await resetSeasonPoints(s2.id);
+    const after = (await db.seasons.get(s2.id))!;
+    expect(after.pointsResetAt).toBeTruthy();
+    expect(after.carryOverFromId).toBeUndefined();
+    expect(await db.tournaments.count()).toBe(1);
+    expect(await resetSeason(s2.id)).toBe(1);
+    expect(await db.tournaments.count()).toBe(0);
+    expect((await db.seasons.get(s2.id))!.pointsResetAt).toBeUndefined();
+    expect(await db.seasons.get(first)).toBeTruthy();
+  });
+
+  it('ordonne et supprime les groupes', async () => {
     const a = await addGroup(grp('A', 1000, 300));
     const b = await addGroup(grp('B', 500, 100));
     expect((await listGroups()).map((g) => g.id)).toEqual([a.id, b.id]);
     await moveGroup(b.id, -1);
     expect((await listGroups()).map((g) => g.id)).toEqual([b.id, a.id]);
     await moveGroup(b.id, 1);
-    await autoFixGroupScales();
-    expect(validateScales(await listGroups())).toEqual([]);
     const p = await addPlayer({ firstName: 'X', lastName: 'Y', groupIds: [a.id, b.id] });
     await deleteGroup(a.id);
     expect((await db.players.get(p.id))!.groupIds).toEqual([b.id]);

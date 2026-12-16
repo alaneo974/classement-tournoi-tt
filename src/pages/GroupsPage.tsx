@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useGroups, usePlayers } from '../data/hooks';
-import { addGroup, autoFixGroupScales, deleteGroup, moveGroup, updateGroup } from '../data/repo';
+import { addGroup, deleteGroup, moveGroup, updateGroup } from '../data/repo';
 import { LEVEL_SUGGESTIONS, type Group } from '../domain/types';
 import { effectiveRange, pointsForPlace, validateScales, type Curve } from '../engine/points';
 import { confirmDialog, toast } from '../ui/dialogs';
-import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Segmented } from '../ui/kit';
+import { Alert, Badge, Button, Card, Empty, Fab, Field, Input, Modal, PageHeader, Segmented } from '../ui/kit';
 
 type Draft = Omit<Group, 'id' | 'order'>;
 
@@ -20,8 +20,7 @@ const PRESETS: Draft[] = [
 function suggestDraft(groups: Group[]): Draft {
   const last = groups[groups.length - 1];
   if (!last) return { ...PRESETS[0], name: '' };
-  const lim = effectiveRange(last).min - 1;
-  const max = Math.max(1, lim);
+  const max = Math.max(1, effectiveRange(last).min - 1);
   return { name: '', levelName: LEVEL_SUGGESTIONS[groups.length] ?? '', maxPoints: max, minPoints: Math.max(0, Math.round(max / 2)), coefficient: 1, curve: 'wtt' };
 }
 
@@ -78,7 +77,6 @@ export function GroupsPage() {
 
   if (!groups) return null;
   const issues = validateScales(groups);
-  const overlaps = issues.filter((i) => i.kind === 'overlap');
 
   const save = async () => {
     if (!editing) return;
@@ -92,16 +90,9 @@ export function GroupsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Groupes et niveaux"
-        actions={
-          <Button size="sm" onClick={() => setEditing({ draft: suggestDraft(groups) })}>
-            + Groupe
-          </Button>
-        }
-      />
+      <PageHeader title="Groupes et niveaux" />
       <div className="space-y-3">
-        <p className="text-sm text-slate-500 dark:text-slate-400">Du plus fort (en haut) au plus faible. Le dernier d’un groupe doit toujours gagner plus de points que le premier du groupe suivant.</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Du plus fort (en haut) au plus faible. Les plages de points peuvent se chevaucher d’un groupe à l’autre.</p>
 
         {issues.length > 0 && (
           <Alert tone="red">
@@ -110,26 +101,6 @@ export function GroupsPage() {
                 <li key={k}>{i.message}</li>
               ))}
             </ul>
-            {overlaps.length > 0 && (
-              <Button
-                size="sm"
-                variant="danger"
-                className="mt-3"
-                onClick={async () => {
-                  const ok = await confirmDialog({
-                    title: 'Corriger automatiquement ?',
-                    message: 'Les barèmes des groupes plus faibles seront abaissés juste sous le groupe supérieur, en gardant leurs proportions.',
-                    confirmLabel: 'Corriger',
-                  });
-                  if (ok) {
-                    await autoFixGroupScales();
-                    toast('Barèmes corrigés');
-                  }
-                }}
-              >
-                Corriger automatiquement
-              </Button>
-            )}
           </Alert>
         )}
 
@@ -158,7 +129,7 @@ export function GroupsPage() {
         {groups.map((g, i) => {
           const eff = effectiveRange(g);
           const count = players?.filter((p) => !p.archived && p.groupIds.includes(g.id)).length ?? 0;
-          const bad = issues.some((x) => (x.kind === 'invalid' && x.groupId === g.id) || (x.kind === 'overlap' && (x.strongId === g.id || x.weakId === g.id)));
+          const bad = issues.some((x) => x.groupId === g.id);
           return (
             <Card key={g.id} className={bad ? 'border-red-500 dark:border-red-500' : ''}>
               <div className="flex items-start gap-3">
@@ -190,6 +161,10 @@ export function GroupsPage() {
           );
         })}
       </div>
+
+      {groups.length > 0 && (
+        <Fab onClick={() => setEditing({ draft: suggestDraft(groups) })}>+ Groupe</Fab>
+      )}
 
       <Modal
         open={!!editing}
