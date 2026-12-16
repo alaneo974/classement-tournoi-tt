@@ -1,4 +1,3 @@
-import { autoFixScales } from '../engine/points';
 import type { CsvPlayerRow } from '../domain/csv';
 import { newId, type Club, type Group, type Player, type Season } from '../domain/types';
 import { db, getClub } from './db';
@@ -27,7 +26,7 @@ export async function updateClub(patch: Partial<Club>): Promise<void> {
   await db.meta.put({ key: 'club', value: { ...club, ...patch } });
 }
 
-/** Crée une nouvelle saison, archive la précédente. Sans remise à zéro, les points sont reportés. */
+/** Passe à une nouvelle saison et archive la précédente. Joueurs et groupes sont conservés ; sans remise à zéro, les points sont reportés. */
 export async function createSeason(name: string, resetPoints: boolean): Promise<Season> {
   const club = await getClub();
   const prevId = club?.currentSeasonId;
@@ -38,6 +37,37 @@ export async function createSeason(name: string, resetPoints: boolean): Promise<
     await updateClub({ currentSeasonId: season.id });
   });
   return season;
+}
+
+/** Nom proposé pour la saison suivante : « Saison 2025-2026 » → « Saison 2026-2027 ». */
+export function nextSeasonName(current?: string): string {
+  const m = current?.match(/(\d{4})\s*-\s*(\d{4})/);
+  if (m && current) {
+    const a = Number(m[1]) + 1;
+    const b = Number(m[2]) + 1;
+    return current.replace(m[0], `${a}-${b}`);
+  }
+  return `Saison ${seasonLabel(new Date())}`;
+}
+
+/**
+ * Remet les points de la saison à zéro : les tournois déjà clôturés restent consultables
+ * mais ne comptent plus au classement, et le report de la saison précédente est annulé.
+ */
+export async function resetSeasonPoints(seasonId: string): Promise<void> {
+  await db.seasons.update(seasonId, { pointsResetAt: now(), carryOverFromId: undefined });
+}
+
+/**
+ * Réinitialise la saison : supprime tous ses tournois et remet ses points à zéro.
+ * Joueurs et groupes sont conservés.
+ */
+export async function resetSeason(seasonId: string): Promise<number> {
+  return db.transaction('rw', db.seasons, db.tournaments, async () => {
+    const n = await db.tournaments.where('seasonId').equals(seasonId).delete();
+    await db.seasons.update(seasonId, { pointsResetAt: undefined, carryOverFromId: undefined });
+    return n;
+  });
 }
 
 // ---------- Groupes ----------
@@ -68,13 +98,6 @@ export async function moveGroup(id: string, delta: -1 | 1): Promise<void> {
     if (i < 0 || j < 0 || j >= groups.length) return;
     [groups[i], groups[j]] = [groups[j], groups[i]];
     await Promise.all(groups.map((g, order) => db.groups.update(g.id, { order })));
-  });
-}
-
-export async function autoFixGroupScales(): Promise<void> {
-  await db.transaction('rw', db.groups, async () => {
-    const fixed = autoFixScales(await listGroups());
-    await Promise.all(fixed.map((g) => db.groups.put(g)));
   });
 }
 

@@ -37,6 +37,8 @@ export interface Season {
   archived: boolean;
   /** Si défini, les points de cette saison précédente sont reportés (pas de remise à zéro). */
   carryOverFromId?: string;
+  /** Points remis à zéro à cette date (ISO) : seuls les tournois clôturés après comptent. */
+  pointsResetAt?: string;
 }
 
 export const LEVEL_SUGGESTIONS = ['Smash', 'Finals', 'Champions', 'Star Contender', 'Contender', 'Feeder', 'Youth Star', 'Youth Contender'];

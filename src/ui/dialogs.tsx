@@ -77,7 +77,7 @@ export function DialogHost() {
       >
         <div className="space-y-2">{c?.message}</div>
       </Modal>
-      <div ref={toastRef} popover="manual" aria-live="polite" className="no-print pointer-events-none fixed inset-x-0 top-auto bottom-24 z-50 m-0 flex w-full flex-col items-center gap-2 border-0 bg-transparent px-4">
+      <div ref={toastRef} popover="manual" aria-live="polite" className="no-print pointer-events-none fixed inset-x-0 top-auto bottom-40 z-50 m-0 flex w-full flex-col items-center gap-2 border-0 bg-transparent px-4">
         {s.toasts.map((t) => (
           <div key={t.id} className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-lg ${t.tone === 'ok' ? 'bg-emerald-700' : 'bg-red-700'}`}>
             <span>{t.text}</span>

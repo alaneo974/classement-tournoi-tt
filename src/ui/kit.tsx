@@ -188,3 +188,19 @@ export function PageHeader({ title, back, actions }: { title: ReactNode; back?: 
     </header>
   );
 }
+
+/** Bouton d'ajout flottant, centré en bas de l'écran, juste au-dessus de la barre de navigation. */
+export function Fab({ onClick, children, label }: { onClick: () => void; children: ReactNode; label?: string }) {
+  return (
+    <div className="no-print pointer-events-none fixed inset-x-0 z-30 flex justify-center" style={{ bottom: 'calc(4.75rem + env(safe-area-inset-bottom))' }}>
+      <button
+        type="button"
+        aria-label={label}
+        onClick={onClick}
+        className="pointer-events-auto inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-brand-600 px-6 text-base font-bold text-white shadow-lg shadow-brand-600/30 transition select-none hover:bg-brand-700 active:bg-brand-700"
+      >
+        {children}
+      </button>
+    </div>
+  );
+}

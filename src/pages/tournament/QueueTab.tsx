@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { buildQueue, startMatch, type MatchView } from '../../engine';
-import { Alert, Button, Card } from '../../ui/kit';
-import { MatchLine, useT } from './shared';
+import { buildQueue, startMatch, type MatchView, type PoolView } from '../../engine';
+import { Alert, Badge, Button, Card } from '../../ui/kit';
+import { MatchLine, ROLE_LABEL, ROLE_TONE, useT } from './shared';
 
 function Players({ m }: { m: MatchView }) {
   const { name } = useT();
@@ -12,6 +12,48 @@ function Players({ m }: { m: MatchView }) {
   );
 }
 
+/** Classement final d'une poule terminée (affiché dès que tous ses résultats sont saisis). */
+function PoolRanking({ pool }: { pool: PoolView }) {
+  const { name, view } = useT();
+  return (
+    <div className="rounded-xl border border-slate-200 dark:border-slate-800">
+      <p className="border-b border-slate-200 px-3 py-2 text-sm font-bold dark:border-slate-800">Poule {pool.name}</p>
+      <ol>
+        {pool.rows.map((r) => {
+          const role = view.roles[r.id];
+          return (
+            <li key={r.id} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+              <span className="w-6 font-bold tabular-nums">{r.rank}</span>
+              <span className={`min-w-0 flex-1 truncate font-semibold ${r.withdrawn ? 'line-through opacity-60' : ''}`}>{name(r.id)}</span>
+              {role && <Badge tone={ROLE_TONE[role]}>{ROLE_LABEL[role]}</Badge>}
+              <span className="w-12 text-right tabular-nums text-slate-500">
+                {r.wins}V {r.losses}D
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+/** Classements des poules terminées. */
+function PoolRankings() {
+  const { view } = useT();
+  const done = view.pools.filter((p) => p.resolved);
+  if (done.length === 0) return null;
+  const all = done.length === view.pools.length;
+  return (
+    <Card title={all ? 'Classement des poules' : `Poules terminées (${done.length}/${view.pools.length})`}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {done.map((p) => (
+          <PoolRanking key={p.index} pool={p} />
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 export function QueueTab() {
   const { data, view, update, openScore, locked, name } = useT();
   const queue = useMemo(() => buildQueue(view, data.config.tables), [view, data.config.tables]);
@@ -19,8 +61,15 @@ export function QueueTab() {
   const next = queue.toAnnounce[0];
 
   if (view.complete) {
-    return <Alert tone="green">Tous les matchs sont joués. Rendez-vous dans l’onglet « Classement » pour clôturer le tournoi.</Alert>;
+    return (
+      <div className="space-y-4">
+        <Alert tone="green">Tous les matchs sont joués. Rendez-vous dans l’onglet « Classement » pour clôturer le tournoi.</Alert>
+        <PoolRankings />
+      </div>
+    );
   }
+
+  const poolsDone = view.pools.length > 0 && view.pools.every((p) => p.resolved);
 
   return (
     <div className="space-y-4">
@@ -40,6 +89,8 @@ export function QueueTab() {
           </div>
         </section>
       )}
+
+      {poolsDone && <PoolRankings />}
 
       {queue.toAnnounce.length > 1 && !locked && (
         <Card title="Aussi à annoncer maintenant">
@@ -117,6 +168,8 @@ export function QueueTab() {
           {queue.upcoming.length > 12 && <p className="mt-2 text-sm text-slate-500">… et {queue.upcoming.length - 12} autres</p>}
         </Card>
       )}
+
+      {!poolsDone && <PoolRankings />}
 
       {queue.waiting.length > 0 && <p className="text-sm text-slate-500">{queue.waiting.length} match(s) en attente des résultats précédents.</p>}
 

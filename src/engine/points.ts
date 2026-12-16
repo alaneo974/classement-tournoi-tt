@@ -50,11 +50,12 @@ export interface NamedScale extends Scale {
   name: string;
 }
 
-export type ScaleIssue =
-  | { kind: 'invalid'; groupId: string; message: string }
-  | { kind: 'overlap'; strongId: string; weakId: string; message: string };
+export type ScaleIssue = { kind: 'invalid'; groupId: string; message: string };
 
-/** Vérifie chaque barème et l'absence de chevauchement entre groupes consécutifs (ordre : du plus fort au plus faible). */
+/**
+ * Vérifie chaque barème. Les plages de points de groupes différents peuvent se chevaucher :
+ * le 1er d'un groupe plus faible peut gagner autant, ou plus, que le dernier du groupe supérieur.
+ */
 export function validateScales(groups: NamedScale[]): ScaleIssue[] {
   const issues: ScaleIssue[] = [];
   for (const g of groups) {
@@ -68,50 +69,5 @@ export function validateScales(groups: NamedScale[]): ScaleIssue[] {
       issues.push({ kind: 'invalid', groupId: g.id, message: `${g.name} : le minimum (${g.minPoints}) dépasse le maximum (${g.maxPoints}).` });
     }
   }
-  for (let i = 0; i + 1 < groups.length; i++) {
-    const strong = groups[i];
-    const weak = groups[i + 1];
-    const s = effectiveRange(strong);
-    const w = effectiveRange(weak);
-    if (s.min <= w.max) {
-      issues.push({
-        kind: 'overlap',
-        strongId: strong.id,
-        weakId: weak.id,
-        message: `Chevauchement : le dernier de « ${strong.name} » reçoit ${s.min} pts, mais le 1er de « ${weak.name} » en reçoit ${w.max}. Il faut que ${s.min} > ${w.max}.`,
-      });
-    }
-  }
   return issues;
-}
-
-/**
- * Corrige automatiquement les chevauchements en abaissant les barèmes des groupes plus faibles
- * (en conservant la proportion min/max de chaque groupe). Renvoie une copie.
- */
-export function autoFixScales<T extends NamedScale>(groups: T[]): T[] {
-  const out = groups.map((g) => ({ ...g }));
-  for (const g of out) {
-    if (g.minPoints < 0) g.minPoints = 0;
-    if (g.minPoints > g.maxPoints) [g.minPoints, g.maxPoints] = [g.maxPoints, g.minPoints];
-    if (!(g.coefficient > 0)) g.coefficient = 1;
-  }
-  for (let i = 0; i + 1 < out.length; i++) {
-    const strong = out[i];
-    const weak = out[i + 1];
-    const limit = effectiveRange(strong).min - 1; // max effectif autorisé pour le groupe faible
-    if (effectiveRange(weak).max <= limit) continue;
-    if (limit < 0) {
-      // Impossible de descendre sous zéro : on remonte le groupe fort d'un cran.
-      strong.minPoints = Math.ceil((effectiveRange(weak).max + 1) / strong.coefficient);
-      if (strong.maxPoints < strong.minPoints) strong.maxPoints = strong.minPoints;
-      continue;
-    }
-    const ratio = weak.maxPoints > 0 ? weak.minPoints / weak.maxPoints : 0;
-    let newMax = Math.floor(limit / weak.coefficient);
-    while (newMax > 0 && Math.round(newMax * weak.coefficient) > limit) newMax--;
-    weak.maxPoints = Math.max(0, newMax);
-    weak.minPoints = Math.min(weak.maxPoints, Math.max(0, Math.round(weak.maxPoints * ratio)));
-  }
-  return out;
 }

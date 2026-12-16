@@ -14,11 +14,11 @@ Application en ligne : <https://alaneo974.github.io/classement-tournoi-tt/>
 
 | Domaine | Ce que fait l'application |
 | --- | --- |
-| Club et groupes | Création du club, groupes ordonnés du plus fort au plus faible (Smash > Finals > Champions > Star Contender…), barème par groupe, détection des chevauchements avec correction automatique |
+| Club et groupes | Création du club, groupes ordonnés du plus fort au plus faible (Smash > Finals > Champions > Star Contender…), barème par groupe (les plages de points de deux groupes peuvent se chevaucher) |
 | Joueurs | Ajout, modification, suppression (archivage s'il a un historique), import CSV, plusieurs groupes par joueur, action « Changer de groupe » avec confirmation |
 | Tournois | 4 formats, matchs au meilleur des 3/5/7 manches (par phase), nombre de tables, tirage serpentin ou aléatoire, modification manuelle du tirage |
 | Conduite | File d'annonce « Table X : A vs B », saisie du score en un appui, détail des manches facultatif, annulation, forfaits/abandons, correction de score |
-| Classements | Général du club et par groupe, saisons (report ou remise à zéro), fiche joueur avec historique et courbe d'évolution |
+| Classements | Général du club et par groupe, saisons (saison suivante avec les mêmes joueurs, report ou remise à zéro des points, réinitialisation), fiche joueur avec historique et courbe d'évolution |
 | Export | Impression / PDF des feuilles de poules, du tableau et des classements ; classement en image (WhatsApp) ; sauvegarde/restauration JSON |
 | Joueurs | Vue en lecture seule : classements, tournois, fiches, accessible par lien ou QR code |
 
@@ -57,7 +57,7 @@ Ouvrez l'application dans Chrome, puis menu ⋮ → **Installer l'application** 
 
 - Chaque groupe a un **coefficient** et une **plage de points** : le 1er reçoit `max × coef`, le dernier `min × coef`.
 - Entre les deux, la répartition suit une courbe **dégressive façon WTT** (chaque fois que la place double, on garde environ 60 % de l'écart) ou **linéaire** (au choix).
-- **Le dernier d'un groupe plus fort gagne toujours plus que le premier du groupe suivant** : les plages effectives de deux groupes consécutifs ne doivent pas se chevaucher. L'application le vérifie à chaque modification et propose une correction automatique (le groupe plus faible est abaissé juste en dessous, en gardant ses proportions).
+- **Chevauchement autorisé** : les plages de points de deux groupes consécutifs peuvent se chevaucher (le 1er d'un groupe plus faible peut gagner autant ou plus que le dernier du groupe supérieur). Seuls les barèmes incohérents (min > max, coefficient nul, valeurs négatives) sont signalés.
 - **Ex æquo** (élimination directe simple : perdants d'un même tour) : tous reçoivent la **moyenne arrondie** des points des places couvertes (ex. perdants de quarts = moyenne des places 5 à 8).
 - Un joueur **forfait avant d'avoir joué le moindre match** ne reçoit aucun point.
 - Les points sont figés à la **clôture** du tournoi ; un tournoi peut être rouvert pour correction.
@@ -66,7 +66,9 @@ Ouvrez l'application dans Chrome, puis menu ⋮ → **Installer l'application** 
 
 - Les points s'additionnent sur la saison. **Classement général** = tous les groupes cumulés ; **classement par groupe** = tournois de ce groupe.
 - **Égalité de points = ex æquo**, sans départage (rangs 1, 2, 2, 4…).
-- Nouvelle saison : la précédente est archivée et reste consultable ; option « Remettre les points à zéro » (sinon les points sont reportés).
+- **Saison suivante** (bouton en bas de la page Saisons) : la précédente est archivée et reste consultable ; joueurs et groupes sont conservés ; option « Remettre les points à zéro » (sinon les points sont reportés).
+- **Remettre les points à zéro** (saison en cours) : tout le monde repart de 0 ; les tournois déjà joués restent consultables mais ne comptent plus.
+- **Réinitialiser la saison** : supprime les tournois de la saison en cours et remet les points à zéro (joueurs et groupes conservés).
 
 ### Formats de tournoi
 
@@ -178,7 +180,7 @@ src/
 │   ├── bracket.ts     tableaux intégraux / élimination simple, tours préliminaires, exemptions
 │   ├── tournament.ts  état complet calculé à partir des résultats, forfaits, corrections
 │   ├── scheduler.ts   file d'annonce des matchs par table
-│   ├── points.ts      barèmes, courbes, validation des chevauchements
+│   ├── points.ts      barèmes, courbes, validation
 │   └── award.ts       attribution des points en fin de tournoi
 ├── domain/      Types métier, classements, import CSV, instantané public
 ├── data/        Stockage IndexedDB (Dexie), sauvegarde/restauration

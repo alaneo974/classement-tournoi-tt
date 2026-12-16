@@ -90,7 +90,11 @@ export function HomePage() {
 
         <Card title="Saison en cours" actions={<LinkButton to="/saisons" className="min-h-10 text-sm">Saisons</LinkButton>}>
           <p className="text-lg font-semibold">{season?.name ?? '—'}</p>
-          {season?.carryOverFromId && <p className="text-sm text-slate-500">Points reportés de la saison précédente</p>}
+          {season?.pointsResetAt ? (
+            <p className="text-sm text-slate-500">Points remis à zéro le {new Date(season.pointsResetAt).toLocaleDateString('fr-FR')}</p>
+          ) : (
+            season?.carryOverFromId && <p className="text-sm text-slate-500">Points reportés de la saison précédente</p>
+          )}
         </Card>
 
         {running.length > 0 && (

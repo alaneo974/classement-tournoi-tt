@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoFixScales, curveFactor, effectiveRange, pointsForPlace, pointsForRange, validateScales, type NamedScale } from './points';
+import { curveFactor, effectiveRange, pointsForPlace, pointsForRange, validateScales, type NamedScale } from './points';
 
 const scale = (maxPoints: number, minPoints: number, coefficient = 1, curve: 'wtt' | 'linear' = 'wtt') => ({ maxPoints, minPoints, coefficient, curve });
 
@@ -58,41 +58,14 @@ describe('validation des plages de points', () => {
     expect(validateScales([g('A', 1000, 500), g('B', 400, 200), g('C', 150, 10)])).toEqual([]);
   });
 
-  it('signale un chevauchement entre groupes consécutifs', () => {
-    const issues = validateScales([g('A', 1000, 400), g('B', 500, 100)]);
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({ kind: 'overlap', strongId: 'A', weakId: 'B' });
-  });
-
-  it('signale l’égalité stricte (le dernier du fort doit gagner PLUS que le 1er du faible)', () => {
-    expect(validateScales([g('A', 1000, 400), g('B', 400, 100)])).toHaveLength(1);
-  });
-
-  it('tient compte des coefficients', () => {
-    expect(validateScales([g('A', 100, 50, 2), g('B', 99, 10, 1)])).toEqual([]);
-    expect(validateScales([g('A', 100, 50, 1), g('B', 60, 10, 1)])).toHaveLength(1);
+  it('autorise le chevauchement entre groupes consécutifs', () => {
+    expect(validateScales([g('A', 1000, 400), g('B', 500, 100)])).toEqual([]);
+    expect(validateScales([g('A', 1000, 400), g('B', 400, 100)])).toEqual([]);
+    expect(validateScales([g('A', 100, 50, 1), g('B', 200, 10, 1)])).toEqual([]);
   });
 
   it('signale les barèmes invalides', () => {
     const issues = validateScales([g('A', 100, 200), g('B', 50, -1), g('C', 10, 1, 0)]);
     expect(issues.filter((i) => i.kind === 'invalid')).toHaveLength(3);
-  });
-
-  it('la correction automatique supprime tous les chevauchements', () => {
-    const groups = [g('A', 1000, 400), g('B', 800, 300, 1.2), g('C', 500, 200), g('D', 450, 100, 0.8)];
-    const fixed = autoFixScales(groups);
-    expect(validateScales(fixed)).toEqual([]);
-    expect(fixed[0]).toMatchObject({ maxPoints: 1000, minPoints: 400 });
-    // garantie métier : le dernier d’un groupe fort > le premier du groupe suivant, pour tout nombre de joueurs
-    for (let i = 0; i + 1 < fixed.length; i++) {
-      for (let n = 2; n <= 32; n++) {
-        expect(pointsForPlace(n, n, fixed[i])).toBeGreaterThan(pointsForPlace(1, n, fixed[i + 1]));
-      }
-    }
-  });
-
-  it('la correction ne modifie pas des barèmes déjà valides', () => {
-    const groups = [g('A', 1000, 500), g('B', 400, 200)];
-    expect(autoFixScales(groups)).toEqual(groups);
   });
 });

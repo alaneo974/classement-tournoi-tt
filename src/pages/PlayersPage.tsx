@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useGroups, usePlayers } from '../data/hooks';
 import { playerName, type Player } from '../domain/types';
 import { href } from '../lib/router';
-import { Badge, Button, Empty, Input, PageHeader } from '../ui/kit';
+import { Badge, Button, Empty, Fab, Input, PageHeader } from '../ui/kit';
 import { ImportCsvDialog, PlayerEditor } from './PlayerDialogs';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -32,14 +32,9 @@ export function PlayersPage() {
       <PageHeader
         title="Joueurs"
         actions={
-          <>
-            <Button size="sm" variant="secondary" onClick={() => setImporting(true)}>
-              CSV
-            </Button>
-            <Button size="sm" onClick={() => setEditing({})}>
-              + Joueur
-            </Button>
-          </>
+          <Button size="sm" variant="secondary" onClick={() => setImporting(true)}>
+            Import CSV
+          </Button>
         }
       />
       <div className="space-y-3">
@@ -86,6 +81,7 @@ export function PlayersPage() {
           </ul>
         )}
       </div>
+      <Fab onClick={() => setEditing({})}>+ Joueur</Fab>
       {editing && <PlayerEditor open player={editing.player} defaultGroupId={groupFilter && groupFilter !== 'none' ? groupFilter : undefined} onClose={() => setEditing(null)} />}
       <ImportCsvDialog open={importing} onClose={() => setImporting(false)} />
     </>

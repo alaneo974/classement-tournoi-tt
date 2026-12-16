@@ -51,6 +51,16 @@ describe('classements', () => {
     expect(computeRanking(ts, seasons, 's3')).toEqual([]);
   });
 
+  it('remise à zéro des points en cours de saison : seuls les tournois clôturés après comptent', () => {
+    const withReset = [{ ...season('s1'), pointsResetAt: '2026-01-15' }, season('s2', 's1')];
+    expect(computeRanking(ts, withReset, 's1').map((x) => [x.playerId, x.points])).toEqual([
+      ['d', 60],
+      ['a', 10],
+    ]);
+    // le report vers s2 n'apporte plus que ce qui a été gagné après la remise à zéro
+    expect(computeRanking(ts, withReset, 's2').find((x) => x.playerId === 'a')!.points).toBe(20);
+  });
+
   it('ignore les tournois non clôturés et inclut les joueurs demandés à zéro', () => {
     const r = computeRanking(ts, seasons, 's2', { playerIds: ['a', 'c', 'z'] });
     expect(r.find((x) => x.playerId === 'c')!.points).toBe(50);
