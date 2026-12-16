@@ -38,7 +38,7 @@ export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () 
     if (editing) {
       const winnerChanged = (setsA > setsB ? a : b) !== match.winner;
       const deps = dependentPlayedMatches(view, match.id);
-      if (deps.length && (winnerChanged || match.phase === 'pool')) {
+      if (deps.length && (winnerChanged || match.phase === 'pool' || match.phase === 'lower_pool')) {
         // on regarde ce qui devient réellement invalide
         const after = computeView(next);
         const invalid = after.matches.filter((m) => m.stale && !m.result);

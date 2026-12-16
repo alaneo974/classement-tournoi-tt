@@ -26,7 +26,8 @@ const players = (m: MatchView) => [m.a, m.b].filter((x): x is PlayerId => !!x);
  * - remplit toutes les tables libres en parallèle ;
  * - n'appelle jamais un joueur déjà sur une table ;
  * - évite qu'un joueur qui vient de finir rejoue aussitôt (s'il y a une alternative) ;
- * - fait avancer en priorité les joueurs qui ont le plus de matchs restants, puis les tours du tableau dans l'ordre.
+ * - fait passer les barrages en premier (ils débloquent les tableaux), puis les joueurs qui ont le plus
+ *   de matchs restants, puis les tours des tableaux dans l'ordre.
  */
 export function buildQueue(view: TournamentView, tables: number): Queue {
   const nTables = Math.max(1, tables);
@@ -52,11 +53,13 @@ export function buildQueue(view: TournamentView, tables: number): Queue {
     if (m.status === 'ready' || m.status === 'live' || (m.status === 'pending' && m.a && m.b)) for (const p of players(m)) remaining.set(p, (remaining.get(p) ?? 0) + 1);
   }
   const isBracket = (m: MatchView) => m.phase === 'bracket' || m.phase === 'prelim';
+  // les barrages débloquent les deux tableaux : ils passent avant les matchs de poule restants
+  const stage = (m: MatchView) => (m.phase === 'barrage' ? -1 : isBracket(m) ? m.order : 0);
   const key = (m: MatchView) => {
     const ps = players(m);
     const rest = ps.filter((p) => resting.has(p)).length;
     const load = ps.reduce((acc, p) => acc + (remaining.get(p) ?? 0), 0);
-    return [rest, isBracket(m) ? m.order : 0, -load, m.order, m.poolIndex ?? 0];
+    return [rest, stage(m), -load, m.order, m.poolIndex ?? 0];
   };
   const sorted = [...ready].sort((x, y) => {
     const kx = key(x);
