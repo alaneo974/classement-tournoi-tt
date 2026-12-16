@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { poolSizes, possiblePoolCounts, rankPool, roundRobinPairs, snakeDraw } from './pools';
+import { bracketPoolSizes, defaultPoolCount, poolShapeWarnings, poolSizes, possiblePoolCounts, rankPool, roundRobinPairs, sizesFor, snakeDraw } from './pools';
 import type { MatchResult } from './types';
 
 describe('répartition automatique en poules', () => {
@@ -20,10 +20,10 @@ describe('répartition automatique en poules', () => {
     expect(poolSizes(4)).toEqual([4]);
     expect(poolSizes(5)).toEqual([5]);
     expect(poolSizes(6)).toEqual([3, 3]);
-    expect(poolSizes(7)).toEqual([4, 3]);
-    expect(poolSizes(11)).toEqual([4, 4, 3]);
+    expect(poolSizes(7)).toEqual([3, 4]);
+    expect(poolSizes(11)).toEqual([3, 4, 4]);
     expect(poolSizes(12)).toEqual([4, 4, 4]);
-    expect(poolSizes(17)).toEqual([4, 4, 3, 3, 3]);
+    expect(poolSizes(17)).toEqual([3, 3, 3, 4, 4]);
     expect(poolSizes(24)).toEqual([4, 4, 4, 4, 4, 4]);
     expect(poolSizes(32)).toEqual([4, 4, 4, 4, 4, 4, 4, 4]);
   });
@@ -34,14 +34,69 @@ describe('répartition automatique en poules', () => {
   });
 });
 
+/** Tableau de la règle par défaut : nombre de joueurs → nombre de poules. */
+const expectedPools = (n: number) => (n <= 5 ? 1 : n <= 11 ? 2 : n <= 24 ? 4 : n <= 48 ? 8 : 16);
+
+describe('poules + tableau : priorité à 4 poules', () => {
+  it('suit le tableau de la règle pour chaque N de 3 à 96', () => {
+    for (let n = 3; n <= 96; n++) {
+      expect(defaultPoolCount(n)).toBe(expectedPools(n));
+      const s = bracketPoolSizes(n);
+      expect(s).toHaveLength(expectedPools(n));
+      expect(s.reduce((a, b) => a + b, 0)).toBe(n);
+      expect(Math.min(...s)).toBeGreaterThanOrEqual(3);
+      expect(Math.max(...s)).toBeLessThanOrEqual(6);
+      expect(Math.max(...s) - Math.min(...s)).toBeLessThanOrEqual(1);
+      // les plus grandes poules sont les dernières
+      expect([...s].sort((a, b) => a - b)).toEqual(s);
+    }
+  });
+
+  it('accepte des tailles mixtes 3/4, 4/5 et 5/6', () => {
+    expect(bracketPoolSizes(14)).toEqual([3, 3, 4, 4]);
+    expect(bracketPoolSizes(18)).toEqual([4, 4, 5, 5]);
+    expect(bracketPoolSizes(23)).toEqual([5, 6, 6, 6]);
+    expect(bracketPoolSizes(9)).toEqual([4, 5]);
+    expect(bracketPoolSizes(33)).toEqual([4, 4, 4, 4, 4, 4, 4, 5]);
+  });
+
+  it('est paramétrable (cible, tailles min et max)', () => {
+    expect(defaultPoolCount(12, { target: 2, min: 3, max: 6 })).toBe(2);
+    // ni 4 ni 8 poules ne conviennent : nombre valide le plus proche de la cible
+    expect(defaultPoolCount(20, { target: 4, min: 3, max: 4 })).toBe(5);
+    expect(defaultPoolCount(16, { target: 8, min: 2, max: 6 })).toBe(8);
+  });
+
+  it('respecte un nombre de poules forcé, même impair', () => {
+    expect(bracketPoolSizes(15, 3)).toEqual([5, 5, 5]);
+    expect(bracketPoolSizes(16, 5)).toEqual([3, 3, 3, 3, 4]);
+    expect(possiblePoolCounts(16)).toEqual([3, 4, 5]);
+  });
+
+  it('avertit quand une composition manuelle sort de la règle', () => {
+    expect(poolShapeWarnings([['a', 'b', 'c'], ['d', 'e', 'f', 'g']])).toEqual([]);
+    const w = poolShapeWarnings([['a', 'b', 'c'], ['d', 'e', 'f', 'g', 'h', 'i', 'j']]);
+    expect(w.some((x) => x.includes('poule B compte 7'))).toBe(true);
+    expect(w.some((x) => x.includes('déséquilibrées'))).toBe(true);
+  });
+
+  it('serpentin : les meilleures têtes de série sont dans les plus petites poules', () => {
+    const players = Array.from({ length: 18 }, (_, i) => `p${i + 1}`);
+    const pools = snakeDraw(players, sizesFor(18, 4));
+    expect(pools.map((p) => p.length)).toEqual([4, 4, 5, 5]);
+    expect(pools.map((p) => p[0])).toEqual(['p1', 'p2', 'p3', 'p4']);
+    expect(pools.flat().sort()).toEqual([...players].sort());
+  });
+});
+
 describe('tirage en serpentin', () => {
   it('répartit les têtes de série dans des poules différentes', () => {
     const players = Array.from({ length: 11 }, (_, i) => `p${i + 1}`);
     const pools = snakeDraw(players, poolSizes(11));
     expect(pools).toEqual([
-      ['p1', 'p6', 'p7', 'p11'],
-      ['p2', 'p5', 'p8', 'p10'],
-      ['p3', 'p4', 'p9'],
+      ['p1', 'p6', 'p7'],
+      ['p2', 'p5', 'p8', 'p11'],
+      ['p3', 'p4', 'p9', 'p10'],
     ]);
     // têtes de série 1..k : une par poule
     const k = pools.length;

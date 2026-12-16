@@ -10,6 +10,7 @@ import {
   computeView,
   createTournament,
   dependentPlayedMatches,
+  movePlayer,
   purgeStale,
   recordResult,
   removeEntrant,
@@ -223,6 +224,16 @@ describe('correction d’un score', () => {
     const v = computeView(d);
     expect(v.issues.some((i) => i.level === 'info')).toBe(true);
     expect(Object.keys(purgeStale(d, v).results)).toHaveLength(0);
+  });
+});
+
+describe('modification manuelle des poules', () => {
+  it('déplace un joueur, refuse une poule de départ trop petite', () => {
+    const data = createTournament(cfg({ format: 'pools_bracket' }), makeEntrants(16), mulberry32(1));
+    expect(data.pools.map((p) => p.length)).toEqual([4, 4, 4, 4]);
+    const moved = movePlayer(data, data.pools[0][3], 1)!;
+    expect(moved.pools.map((p) => p.length)).toEqual([3, 5, 4, 4]);
+    expect(movePlayer(moved, moved.pools[0][0], 2)).toBeNull();
   });
 });
 

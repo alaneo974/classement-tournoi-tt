@@ -1,6 +1,6 @@
 import { buildBracket, compressPlaces, nodeLabel, staticByes, type BracketPlan, type Src } from './bracket';
 import { orient, walkoverResult, winnerOf } from './match';
-import { poolBarrageId, poolMatchId, poolRows, poolSizes, randomDraw, rankPool, roundRobinPairs, snakeDraw, tieKey, tieRemedy } from './pools';
+import { bracketPoolSizes, POOL_MIN, poolBarrageId, poolMatchId, poolRows, poolSizes, randomDraw, rankPool, roundRobinPairs, snakeDraw, tieKey, tieRemedy } from './pools';
 import { shuffle } from './rng';
 import type { BestOf, Entrant, Issue, MatchResult, MatchView, PlayerId, PoolView, Standing, TournamentConfig, TournamentData, TournamentView } from './types';
 
@@ -15,10 +15,18 @@ export const DEFAULT_CONFIG: TournamentConfig = {
   drawMode: 'snake',
   qualifiersPerPool: 2,
   oddPolicy: 'auto',
+  scheme: 'barrages',
 };
 
 export const hasPools = (c: TournamentConfig) => c.format !== 'bracket';
 export const hasBracket = (c: TournamentConfig) => c.format !== 'pools';
+/** format « poules + tableau » avec barrages et tableaux supérieur / inférieur */
+export const isBarrageScheme = (c: TournamentConfig) => c.format === 'pools_bracket' && c.scheme === 'barrages';
+
+/** Tailles des poules selon le format (règle des 4 poules pour « poules + tableau »). */
+export function poolSizesFor(config: TournamentConfig, n: number): number[] {
+  return isBarrageScheme(config) ? bracketPoolSizes(n, config.poolCount) : poolSizes(n, config.poolCount);
+}
 
 /** Trie les participants par classement (tête de série 1 = plus de points), aléatoirement en cas d'égalité ou en tirage aléatoire. */
 export function seedEntrants(entrants: Entrant[], mode: 'snake' | 'random', rand: () => number = Math.random): Entrant[] {
@@ -37,11 +45,8 @@ export function createTournament(config: TournamentConfig, entrants: Entrant[], 
 /** Refait le tirage (poules ou ordre du tableau) à partir de l'ordre des têtes de série. */
 export function redraw(data: TournamentData, rand: () => number = Math.random): TournamentData {
   const ids = data.entrants.map((e) => e.id);
-  const pools = hasPools(data.config)
-    ? data.config.drawMode === 'random'
-      ? randomDraw(ids, poolSizes(ids.length, data.config.poolCount), rand)
-      : snakeDraw(ids, poolSizes(ids.length, data.config.poolCount))
-    : [];
+  const sizes = poolSizesFor(data.config, ids.length);
+  const pools = hasPools(data.config) ? (data.config.drawMode === 'random' ? randomDraw(ids, sizes, rand) : snakeDraw(ids, sizes)) : [];
   return { ...data, pools, bracketOrder: hasBracket(data.config) && !hasPools(data.config) ? ids : [], results: {}, tieDraws: {}, live: {} };
 }
 
@@ -395,6 +400,21 @@ export function drawTie(data: TournamentData, key: string, players: PlayerId[], 
 export function swapPlayers(data: TournamentData, x: PlayerId, y: PlayerId): TournamentData {
   const sw = (id: PlayerId) => (id === x ? y : id === y ? x : id);
   return { ...data, pools: data.pools.map((p) => p.map(sw)), bracketOrder: data.bracketOrder.map(sw) };
+}
+
+/** Taille minimale d'une poule après un déplacement manuel (2 barragistes + le 1er en « poules + tableau »). */
+export const minPoolSizeFor = (c: TournamentConfig) => (isBarrageScheme(c) ? POOL_MIN : 2);
+
+/**
+ * Déplace un joueur dans une autre poule (modification manuelle du tirage). Renvoie null si la
+ * poule de départ deviendrait trop petite. Une composition hors règle est acceptée (avertissement).
+ */
+export function movePlayer(data: TournamentData, playerId: PlayerId, toPool: number): TournamentData | null {
+  const from = data.pools.findIndex((p) => p.includes(playerId));
+  if (from < 0 || from === toPool || !data.pools[toPool]) return null;
+  if (data.pools[from].length - 1 < minPoolSizeFor(data.config)) return null;
+  const pools = data.pools.map((p, i) => (i === from ? p.filter((x) => x !== playerId) : i === toPool ? [...p, playerId] : p));
+  return { ...data, pools };
 }
 
 export function hasAnyResult(data: TournamentData): boolean {

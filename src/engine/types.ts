@@ -24,8 +24,14 @@ export interface TournamentConfig {
   poolCount?: number;
   /** qualifiés par poule pour le tableau ; 0 = tous les joueurs */
   qualifiersPerPool: number;
-  /** nombre de joueurs non puissance de 2 : barrages (matchs préliminaires) ou exemptions */
+  /** nombre de joueurs non puissance de 2 : tours préliminaires ou exemptions (tableau seul) */
   oddPolicy: OddPolicy;
+  /**
+   * Règle de qualification du format « poules + tableau » :
+   * 'barrages' = qualifiés d'office, barrages croisés, tableaux supérieur et inférieur à classement intégral.
+   * Absent : ancienne règle (`qualifiersPerPool`), conservée pour les tournois créés avant.
+   */
+  scheme?: 'barrages';
 }
 
 export interface Entrant {
