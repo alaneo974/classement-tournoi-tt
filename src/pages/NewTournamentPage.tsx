@@ -85,7 +85,7 @@ export function NewTournamentPage() {
         return { id, name: playerName(p), rating: rating(id) };
       });
       const id = await createTournamentRecord({
-        name: name.trim() || `${group.levelName || group.name} – ${new Date(`${date}T12:00:00`).toLocaleDateString('fr-FR')}`,
+        name: name.trim() || uniqueName(`${group.levelName || group.name} – ${new Date(`${date}T12:00:00`).toLocaleDateString('fr-FR')}`, tournaments.map((t) => t.name)),
         date,
         groupId: group.id,
         seasonId: club.currentSeasonId!,
@@ -279,3 +279,10 @@ export function NewTournamentPage() {
 }
 
 const isPow2 = (x: number) => x > 0 && (x & (x - 1)) === 0;
+
+function uniqueName(base: string, existing: string[]): string {
+  if (!existing.includes(base)) return base;
+  let i = 2;
+  while (existing.includes(`${base} (${i})`)) i++;
+  return `${base} (${i})`;
+}
