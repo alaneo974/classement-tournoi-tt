@@ -16,7 +16,7 @@ Application en ligne : <https://alaneo974.github.io/classement-tournoi-tt/>
 | --- | --- |
 | Club et groupes | Création du club, groupes ordonnés du plus fort au plus faible (Smash > Finals > Champions > Star Contender…), barème par groupe (les plages de points de deux groupes peuvent se chevaucher) |
 | Joueurs | Ajout, modification, suppression (archivage s'il a un historique), import CSV, plusieurs groupes par joueur, action « Changer de groupe » avec confirmation |
-| Tournois | 4 formats, matchs au meilleur des 3/5/7 manches (par phase), nombre de tables, tirage serpentin ou aléatoire, modification manuelle du tirage |
+| Tournois | 4 formats avec formule conseillée selon le nombre de joueurs, poules au meilleur des 3/5/7 manches, tableaux au vainqueur seul, nombre de tables, tirage serpentin ou aléatoire, modification manuelle des poules et des tableaux, matchs amicaux pour les joueurs en attente |
 | Conduite | File d'annonce « Table X : A vs B », saisie du score en un appui, détail des manches facultatif, annulation, forfaits/abandons, correction de score |
 | Classements | Général du club et par groupe, saisons (saison suivante avec les mêmes joueurs, report ou remise à zéro des points, réinitialisation), fiche joueur avec historique et courbe d'évolution |
 | Export | Impression / PDF des feuilles de poules, du tableau et des classements ; classement en image (WhatsApp) ; sauvegarde/restauration JSON |
@@ -114,7 +114,8 @@ La règle s'applique **poule par poule**, selon sa taille :
 
 ### Tableau supérieur
 
-- Qualifiés d'office (têtes de série, classés par place en poule puis par résultats : victoires, manches, points) puis gagnants de barrage. Places **1 à N_sup**, classement intégral.
+- **Placement fixe** : 1ers de poule (de la poule la plus forte à la plus faible), puis 2es, puis gagnants de barrage. Chaque place est connue **dès la fin de sa poule** (ou de son barrage) : un match du tableau démarre dès que ses deux joueurs sont connus, sans attendre les autres poules. Places **1 à N_sup**, classement intégral. (Les tournois créés avant décembre 2026 gardent l'ancien placement selon les résultats comparés entre poules.)
+- **Déplacer des joueurs** (onglet Tableaux) : on échange deux joueurs d'un même tableau tant que leur match de tableau n'a pas commencé.
 - Taille non puissance de 2 : l'application compare tours préliminaires et exemptions et retient la structure qui fait jouer **le moins de matchs**. Les exemptions vont aux **meilleurs qualifiés d'office** ; un **gagnant de barrage n'a jamais d'exemption** (il vient de jouer). Exemple : 2 poules de 4 + 2 poules de 5 → 10 joueurs : les 6 qualifiés d'office attendent, les 4 gagnants de barrage jouent 2 matchs préliminaires.
 - Premier tour sans duel entre joueurs d'une même poule autant que possible.
 
@@ -135,13 +136,17 @@ Les places de la partie basse commencent à **N_sup + 1**. Exemple : 12 joueurs,
 2. Différence de manches
 3. Différence de points (si le détail des manches est saisi pour tous les matchs concernés)
 4. Confrontation directe entre les ex æquo (victoires, manches puis points entre eux), appliquée de nouveau aux sous-groupes
-5. Égalité parfaite persistante : **match de départage** (2 joueurs) ou, en dernier recours, **tirage au sort** proposé à l'administrateur. Un classement ne reste jamais ex æquo.
+5. Égalité parfaite persistante : le gérant **choisit le classement** lui-même, ou fait jouer un **match de départage** (2 joueurs), ou un **tirage au sort**. Un classement ne reste jamais ex æquo.
+
+Option du tournoi « **Saisir les points des manches en poule** » : la saisie d'un match de poule s'ouvre directement sur le détail (11-8, 11-7, 16-14…), pour départager aux points.
 
 ### Tableaux, tours préliminaires et exemptions (tableau seul)
 
 - Placement standard des têtes de série (1 et 2 dans des moitiés opposées…).
 - Nombre de joueurs non puissance de 2 : l'application compare le nombre de **tours préliminaires** (entre les têtes de série les plus basses) et le nombre d'**exemptions**. Les préliminaires sont privilégiés s'ils ne sont pas plus nombreux ; sinon les exemptions vont aux **meilleures têtes de série**. Le choix peut être forcé.
 - Classement intégral : places 3-4, 5-8, 9-16… sont toutes jouées.
+- **Groupes de classement de 3 à 6 joueurs joués en poule** (tous les tableaux intégraux) : par exemple les 4 perdants des quarts jouent une poule « places 5 à 8 » (3 matchs chacun au lieu de 2). Un groupe de 2 joue un match (3e place…).
+- **Saisie** : dans les tableaux, barrages et matchs de départage, on indique seulement **le vainqueur**. Le nombre de manches (3, 5 ou 7) ne se règle que pour les poules, y compris les poules de classement.
 
 ### Forfaits, absences et corrections
 
@@ -152,7 +157,18 @@ Les places de la partie basse commencent à **N_sup + 1**. Exemple : 12 joueurs,
 
 ### File d'annonce des matchs
 
-L'application remplit toutes les tables libres en parallèle, n'appelle jamais un joueur déjà sur une table, évite qu'un joueur qui vient de finir rejoue aussitôt (s'il existe une alternative), fait passer les **barrages** en premier (ils débloquent les deux tableaux), puis les joueurs qui ont le plus de matchs restants, puis les tours des tableaux dans l'ordre.
+L'application remplit toutes les tables libres en parallèle, n'appelle jamais un joueur déjà sur une table, évite qu'un joueur qui vient de finir rejoue aussitôt (s'il existe une alternative), fait passer les **barrages** en premier (ils débloquent les deux tableaux), puis les joueurs qui ont le plus de matchs restants, puis les tours des tableaux dans l'ordre. Un match est proposé **dès que ses deux joueurs sont libres**, même si d'autres matchs du tour précédent sont en cours.
+
+**Matchs amicaux** : quand une table reste libre, l'application propose des amicaux entre joueurs en attente (ceux qui attendent depuis le plus longtemps). Ils ne comptent pour rien et ne bloquent jamais un match officiel : si un joueur en amical est appelé, l'annonce l'indique et propose « Arrêter l'amical et lancer » (le vainqueur au score acquis est noté pour information).
+
+### Formule conseillée
+
+| Joueurs | Formule conseillée |
+|---|---|
+| 3 à 6 | poule unique (tout le monde se rencontre) |
+| 7 et plus | poules + tableau |
+
+Le tableau seul n'est conseillé que pour 8, 16 ou 32 joueurs : sinon l'application prévient si un joueur ne jouerait qu'un seul match (ex. 9 joueurs).
 
 ### Impression / PDF
 
