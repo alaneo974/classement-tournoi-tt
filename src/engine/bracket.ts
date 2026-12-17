@@ -6,7 +6,21 @@ import type { OddPolicy } from './types';
  * Le tableau à classement intégral fait rejouer les perdants de chaque tour pour
  * attribuer une place unique à chacun (3e place, places 5 à 8, etc.).
  */
-export type Src = { t: 'seed'; seed: number } | { t: 'win'; m: string } | { t: 'lose'; m: string } | { t: 'bye' };
+export type Src = { t: 'seed'; seed: number } | { t: 'win'; m: string } | { t: 'lose'; m: string } | { t: 'bye' } | { t: 'pool'; g: string; rank: number };
+
+/** Groupe de classement joué en poule (3 à 6 joueurs) à l'intérieur d'un tableau intégral. */
+export interface PoolGroup {
+  id: string;
+  srcs: Src[];
+  /** places structurelles occupées */
+  lo: number;
+  hi: number;
+  depth: number;
+}
+
+/** Taille des groupes de classement joués en poule plutôt qu'en tableau. */
+export const CLASS_POOL_MIN = 3;
+export const CLASS_POOL_MAX = 6;
 
 export interface BNode {
   id: string;
@@ -36,6 +50,8 @@ export interface BracketPlan {
   placements: Placement[];
   /** paires de têtes de série qui se rencontrent dès leur premier match */
   firstPairs: [number, number][];
+  /** groupes de classement joués en poule */
+  pools: PoolGroup[];
 }
 
 const isPow2 = (n: number) => n > 0 && (n & (n - 1)) === 0;
@@ -60,8 +76,8 @@ export function prefersBarrage(n: number, policy: OddPolicy): boolean {
   return n - low <= low * 2 - n;
 }
 
-export function buildBracket(n: number, integral: boolean, policy: OddPolicy): BracketPlan {
-  return build(n, { integral, policy });
+export function buildBracket(n: number, integral: boolean, policy: OddPolicy, classPools = false): BracketPlan {
+  return build(n, { integral, policy, classPools });
 }
 
 interface BuildOpts {
@@ -71,6 +87,8 @@ interface BuildOpts {
   eligible?: (seed: number) => boolean;
   /** en mode « éligibles » : utiliser des exemptions plutôt que des tours préliminaires quand c'est possible */
   preferByes?: boolean;
+  /** groupes de classement (hors tableau principal) de 3 à 6 joueurs joués en poule */
+  classPools?: boolean;
 }
 
 function build(n: number, opts: BuildOpts): BracketPlan {
@@ -78,8 +96,32 @@ function build(n: number, opts: BuildOpts): BracketPlan {
   const nodes: BNode[] = [];
   const placements: Placement[] = [];
   const firstPairs: [number, number][] = [];
+  const pools: PoolGroup[] = [];
+  const byId = new Map<string, BNode>();
+
+  /** source statiquement exemptée (connue dès la construction) */
+  const byeSrc = (src: Src): boolean => {
+    if (src.t === 'bye') return true;
+    if (src.t !== 'win' && src.t !== 'lose') return false;
+    const node = byId.get(src.m)!;
+    const a = byeSrc(node.a);
+    const b = byeSrc(node.b);
+    return src.t === 'win' ? a && b : a || b;
+  };
+
+  /** groupe de classement de 3 à 6 joueurs réels : joué en poule. Renvoie true si c'est le cas. */
+  const asPool = (entries: Src[], lo: number, path: string, depth: number, main: boolean): boolean => {
+    if (!opts.classPools || !integral || main) return false;
+    const real = entries.filter((x) => !byeSrc(x));
+    if (real.length < CLASS_POOL_MIN || real.length > CLASS_POOL_MAX) return false;
+    const id = `${path}P`;
+    pools.push({ id, srcs: real, lo, hi: lo + entries.length - 1, depth });
+    real.forEach((_, k) => placements.push({ src: { t: 'pool', g: id, rank: k + 1 }, lo: lo + k, hi: lo + k }));
+    return true;
+  };
 
   const add = (node: BNode) => {
+    byId.set(node.id, node);
     nodes.push(node);
     if (node.a.t === 'seed' && node.b.t === 'seed') firstPairs.push([node.a.seed, node.b.seed]);
     return node.id;
@@ -92,6 +134,7 @@ function build(n: number, opts: BuildOpts): BracketPlan {
       placements.push({ src: slots[0], lo, hi: lo });
       return;
     }
+    if (asPool(slots, lo, path, depth, main)) return;
     const winners: Src[] = [];
     const losers: Src[] = [];
     for (let i = 0; i < S / 2; i++) {
@@ -151,6 +194,7 @@ function build(n: number, opts: BuildOpts): BracketPlan {
       placements.push({ src: entries[0], lo, hi: lo });
       return;
     }
+    if (asPool(entries, lo, path, depth, main)) return;
     if (isPow2(m)) return withByes(entries, lo, path, depth, main);
     const P = pow2Floor(m);
     const s = 2 * P - m; // entrées qui attendent le tour suivant
@@ -174,13 +218,46 @@ function build(n: number, opts: BuildOpts): BracketPlan {
 
   const seeds = Array.from({ length: n }, (_, i) => ({ t: 'seed', seed: i + 1 }) as Src);
   place(seeds, opts.eligible ? seeds.map((_, i) => opts.eligible!(i + 1)) : null, 1, 'T', 1, true);
-  return { n, nodes, placements, firstPairs };
+  return { n, nodes, placements, firstPairs, pools };
 }
 
 /** Nombre de matchs réellement joués d'un plan (hors exemptions). */
 export function realMatchCount(plan: BracketPlan): number {
   const isBye = staticByes(plan);
-  return plan.nodes.filter((x) => !isBye(x.a) && !isBye(x.b)).length;
+  const poolMatches = plan.pools.reduce((acc, g) => acc + (g.srcs.length * (g.srcs.length - 1)) / 2, 0);
+  return plan.nodes.filter((x) => !isBye(x.a) && !isBye(x.b)).length + poolMatches;
+}
+
+/**
+ * Nombre minimal de matchs joués par un joueur (celui qui perd tout), d'après la structure seule.
+ * Sert à prévenir quand un tableau ferait jouer un seul match à quelqu'un.
+ */
+export function minMatchesPerPlayer(plan: BracketPlan): number {
+  if (plan.n < 2) return 0;
+  const isBye = staticByes(plan);
+  const same = (x: Src, y: Src) => JSON.stringify(x) === JSON.stringify(y);
+  let min = Infinity;
+  for (let seed = 1; seed <= plan.n; seed++) {
+    let src: Src = { t: 'seed', seed };
+    let count = 0;
+    for (let guard = 0; guard < 64; guard++) {
+      const node = plan.nodes.find((x) => same(x.a, src) || same(x.b, src));
+      if (node) {
+        const other = same(node.a, src) ? node.b : node.a;
+        if (isBye(other)) src = { t: 'win', m: node.id };
+        else {
+          count++;
+          src = { t: 'lose', m: node.id };
+        }
+        continue;
+      }
+      const pool = plan.pools.find((g) => g.srcs.some((x) => same(x, src)));
+      if (pool) count += pool.srcs.length - 1;
+      break;
+    }
+    min = Math.min(min, count);
+  }
+  return min;
 }
 
 /**
@@ -188,9 +265,9 @@ export function realMatchCount(plan: BracketPlan): number {
  * (les qualifiés d'office, jamais un joueur qui sort d'un barrage). Entre tours préliminaires
  * et exemptions, retient la structure qui fait jouer le moins de matchs.
  */
-export function buildClassification(n: number, eligible: (seed: number) => boolean): BracketPlan {
-  const prelim = build(n, { integral: true, policy: 'barrage', eligible });
-  const byes = build(n, { integral: true, policy: 'byes', eligible, preferByes: true });
+export function buildClassification(n: number, eligible: (seed: number) => boolean, classPools = false): BracketPlan {
+  const prelim = build(n, { integral: true, policy: 'barrage', eligible, classPools });
+  const byes = build(n, { integral: true, policy: 'byes', eligible, preferByes: true, classPools });
   return realMatchCount(byes) < realMatchCount(prelim) ? byes : prelim;
 }
 
@@ -200,7 +277,7 @@ export function staticByes(plan: BracketPlan): (src: Src) => boolean {
   const memo = new Map<string, boolean>();
   const isBye = (src: Src): boolean => {
     if (src.t === 'bye') return true;
-    if (src.t === 'seed') return false;
+    if (src.t === 'seed' || src.t === 'pool') return false;
     const key = `${src.t}:${src.m}`;
     if (memo.has(key)) return memo.get(key)!;
     const node = byId.get(src.m)!;

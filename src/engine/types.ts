@@ -33,6 +33,15 @@ export interface TournamentConfig {
    * Absent : ancienne règle (`qualifiersPerPool`), conservée pour les tournois créés avant.
    */
   scheme?: 'barrages';
+  /**
+   * Règles des tournois créés à partir de décembre 2026 :
+   * groupes de classement de 3 à 6 joueurs joués en poule, placement fixe dans les tableaux
+   * (un match démarre dès que ses joueurs sont connus), poules de classement au meilleur des `bestOfPools`.
+   * Absent : règles précédentes (tournois créés avant).
+   */
+  rules?: 2;
+  /** Ouvrir directement la saisie des points des manches pour les matchs de poule. */
+  poolSetDetail?: boolean;
 }
 
 export interface Entrant {
@@ -56,6 +65,8 @@ export interface MatchResult {
   sets?: SetScore[];
   /** joueur déclaré forfait / abandon pour ce match (perdant) */
   walkover?: PlayerId;
+  /** seul le vainqueur est saisi (matchs de tableau) : setsA / setsB valent 1-0 */
+  winnerOnly?: boolean;
   at: number;
 }
 
@@ -79,6 +90,21 @@ export interface TournamentData {
   /** égalités tranchées par tirage au sort : clé → ordre */
   tieDraws: Record<string, PlayerId[]>;
   live: Record<string, LiveMatch>;
+  /** échanges manuels de places dans les tableaux (format « poules + tableau ») */
+  bracketSwaps?: [PlayerId, PlayerId][];
+  /** matchs amicaux (ne comptent pour rien) */
+  friendlies?: Friendly[];
+}
+
+export interface Friendly {
+  id: string;
+  a: PlayerId;
+  b: PlayerId;
+  table: number;
+  startedAt: number;
+  endedAt?: number;
+  /** vainqueur au score acquis (facultatif, pour information) */
+  winner?: PlayerId | null;
 }
 
 /**
@@ -146,6 +172,9 @@ export interface PoolView {
   /** classement définitif (poule terminée et égalités tranchées) */
   resolved: boolean;
   ties: PoolTie[];
+  /** poule de classement d'un tableau : partie du tournoi et places en jeu */
+  tier?: 'upper' | 'lower';
+  places?: { lo: number; hi: number };
 }
 
 export interface Standing {
@@ -174,6 +203,10 @@ export interface TournamentView {
   lower: MatchView[];
   /** poule inférieure (partie basse de 3 à 6 joueurs) */
   lowerPool: PoolView | null;
+  /** poules de classement à l'intérieur des tableaux (groupes de 3 à 6 joueurs) */
+  classPools: PoolView[];
+  /** têtes de série placées dans chaque tableau (pour les échanges manuels) */
+  bracketSeeds: { upper: (PlayerId | undefined)[]; lower: (PlayerId | undefined)[] };
   /** structure du format avec barrages (null pour les autres formats) */
   structure: Structure | null;
   /** qualifiés d'office, barragistes et relégués, dès que la poule est terminée */

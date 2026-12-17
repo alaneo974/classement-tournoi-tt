@@ -4,7 +4,7 @@ import { RankingTable } from '../components/RankingTable';
 import { exportBackup } from '../data/backup';
 import { computeRanking, playerHistory } from '../domain/rankings';
 import { buildSnapshot, isSnapshot, type PublicSnapshot } from '../domain/snapshot';
-import { computeView, type MatchView, type TournamentData } from '../engine';
+import { computeView, resultText, type MatchView, type TournamentData } from '../engine';
 import { useRoute } from '../lib/router';
 import { loadSnapshotFrom } from '../publish';
 import { Alert, Badge, Card, Select } from '../ui/kit';
@@ -60,7 +60,7 @@ function ReadOnlyMatch({ m, name }: { m: MatchView; name: (id: string | null | u
         <span className={`block truncate ${m.winner === m.a ? 'font-bold' : ''}`}>{name(m.a)}</span>
         <span className={`block truncate ${m.winner === m.b ? 'font-bold' : ''}`}>{name(m.b)}</span>
       </span>
-      <span className="shrink-0 font-bold tabular-nums">{m.result ? (m.result.walkover ? 'forfait' : `${m.result.setsA}-${m.result.setsB}`) : '–'}</span>
+      <span className="shrink-0 font-bold tabular-nums">{m.result ? (m.result.winnerOnly ? '✓' : resultText(m.result)) : '–'}</span>
     </li>
   );
 }

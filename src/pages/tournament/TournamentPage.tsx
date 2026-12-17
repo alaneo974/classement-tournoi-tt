@@ -8,7 +8,7 @@ import { href, navigate } from '../../lib/router';
 import { rankingImage, shareOrDownload } from '../../lib/shareImage';
 import { placeLabel } from './StandingsTab';
 import { confirmDialog, toast } from '../../ui/dialogs';
-import { Button, Empty, Field, Input, Modal, PageHeader } from '../../ui/kit';
+import { Button, Checkbox, Empty, Field, Input, Modal, PageHeader } from '../../ui/kit';
 import { BarragesTab } from './BarragesTab';
 import { BracketTab } from './BracketTab';
 import { PlayersTab } from './PlayersTab';
@@ -25,6 +25,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState(ctx.rec.name);
   const [date, setDate] = useState(ctx.rec.date);
   const [tables, setTables] = useState(ctx.data.config.tables);
+  const [poolDetail, setPoolDetail] = useState(!!ctx.data.config.poolSetDetail);
   return (
     <Modal
       open
@@ -47,7 +48,8 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
             className="flex-1"
             onClick={async () => {
               await renameTournament(ctx.rec.id, name || ctx.rec.name, date);
-              if (tables !== ctx.data.config.tables) await ctx.update({ ...ctx.data, config: { ...ctx.data.config, tables } });
+              if (tables !== ctx.data.config.tables || poolDetail !== !!ctx.data.config.poolSetDetail)
+                await ctx.update({ ...ctx.data, config: { ...ctx.data.config, tables, poolSetDetail: poolDetail } });
               onClose();
             }}
           >
@@ -114,12 +116,19 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
             </Button>
           </div>
         </Field>
+        <Checkbox
+          label="Saisir les points des manches en poule"
+          description="La saisie d’un match de poule s’ouvre sur le détail des points (11-8, 11-7…)."
+          checked={poolDetail}
+          onChange={setPoolDetail}
+        />
         <p className="text-sm text-slate-500">
           Format : {ctx.data.config.format === 'pools' ? 'poules seules' : ctx.data.config.format === 'bracket' ? 'tableau' : 'poules + tableau'}
           {ctx.view.structure
             ? ' (barrages, tableaux supérieur et inférieur à classement intégral)'
             : ctx.data.config.format !== 'pools' && (ctx.data.config.integral ? ' à classement intégral' : ' en élimination directe')}
-          {' · '}poules au meilleur des {ctx.data.config.bestOfPools}, tableau au meilleur des {ctx.data.config.bestOfBracket}
+          {' · '}poules au meilleur des {ctx.data.config.bestOfPools}
+          {ctx.data.config.format !== 'pools' && ', tableaux : vainqueur seul'}
         </p>
       </div>
     </Modal>

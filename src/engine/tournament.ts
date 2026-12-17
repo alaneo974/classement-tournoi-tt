@@ -1,4 +1,4 @@
-import { barragePairs, barrageRanks, directCount, poolStrengthOrder, structureFor, type Structure } from './barrages';
+import { barragePairs, barrageRanks, directCount, poolStrengthOrder, relegatedCount, structureFor, type Structure } from './barrages';
 import { buildBracket, buildClassification, compressPlaces, nodeLabel, staticByes, type BNode, type BracketPlan, type Src } from './bracket';
 import { orient, walkoverResult, winnerOf } from './match';
 import { bracketPoolSizes, POOL_MIN, poolBarrageId, poolMatchId, poolRows, poolShapeWarnings, poolSizes, randomDraw, rankPool, roundRobinPairs, snakeDraw, tieKey, tieRemedy } from './pools';
@@ -17,7 +17,11 @@ export const DEFAULT_CONFIG: TournamentConfig = {
   qualifiersPerPool: 2,
   oddPolicy: 'auto',
   scheme: 'barrages',
+  rules: 2,
 };
+
+/** Tournoi aux règles de décembre 2026 (poules de classement, placement fixe). */
+export const isRules2 = (c: TournamentConfig) => c.rules === 2;
 
 export const hasPools = (c: TournamentConfig) => c.format !== 'bracket';
 export const hasBracket = (c: TournamentConfig) => c.format !== 'pools';
@@ -57,6 +61,9 @@ interface Ctx {
   data: TournamentData;
   issues: Issue[];
   seedIndex: Map<PlayerId, number>;
+  /** numérotation des poules de classement (clés d'égalité uniques) */
+  poolSeq: number;
+  classPools: PoolView[];
 }
 
 function bestOfFor(data: TournamentData, phase: 'pool' | 'bracket'): BestOf {
@@ -111,6 +118,7 @@ interface PoolSpec {
   matchId: (a: PlayerId, b: PlayerId) => string;
   tier?: 'upper' | 'lower';
   bestOf: BestOf;
+  places?: { lo: number; hi: number };
 }
 
 /** Poule (toutes rencontres) : matchs, classement, égalités et matchs de départage. */
@@ -173,6 +181,8 @@ function computePool(ctx: Ctx, spec: PoolSpec): PoolView {
     complete,
     resolved: complete && ties.length === 0,
     ties,
+    tier: spec.tier,
+    places: spec.places,
   };
 }
 
@@ -256,9 +266,14 @@ function computeBracket(
   const byId = new Map<string, MatchView>();
   const isBye = staticByes(plan);
   const compressed = compressPlaces(plan);
+  const poolViews = new Map<string, PoolView>();
   const resolveSrc = (s: Src): PlayerId | null | undefined => {
     if (s.t === 'bye') return null;
     if (s.t === 'seed') return seeds[s.seed - 1];
+    if (s.t === 'pool') {
+      const pv = poolViews.get(s.g);
+      return pv?.resolved ? pv.rows[s.rank - 1]?.id : undefined;
+    }
     const m = byId.get(s.m)!;
     return s.t === 'win' ? m.winner : m.loser;
   };
@@ -289,6 +304,29 @@ function computeBracket(
     settle(ctx, m);
     byId.set(node.id, m);
     matches.push(m);
+  }
+  // groupes de classement de 3 à 6 joueurs : une poule (chaque joueur y entre dès qu'il est connu)
+  for (const g of plan.pools) {
+    const ranges = plan.placements.filter((p) => p.src.t === 'pool' && p.src.g === g.id && compressed.has(p)).map((p) => compressed.get(p)!);
+    const lo = Math.min(...ranges.map((r) => r.lo)) + opts.offset;
+    const hi = Math.max(...ranges.map((r) => r.hi)) + opts.offset;
+    const index = ctx.poolSeq++;
+    const pv = computePool(ctx, {
+      index,
+      name: `places ${lo} à ${hi}`,
+      label: `Poule places ${lo} à ${hi}`,
+      slots: g.srcs.map((x) => resolveSrc(x) ?? undefined),
+      phase: 'lower_pool',
+      matchId: (a, b) => `${opts.prefix}:${g.id}:${a < b ? `${a}|${b}` : `${b}|${a}`}`,
+      tier: opts.tier,
+      bestOf: ctx.data.config.bestOfPools,
+      places: { lo, hi },
+    });
+    const deps = g.srcs.flatMap((x) => (x.t === 'win' || x.t === 'lose' ? [`${opts.prefix}:${x.m}`] : []));
+    for (const m of pv.matches) if (m.phase === 'lower_pool') m.deps = deps;
+    poolViews.set(g.id, pv);
+    ctx.classPools.push(pv);
+    matches.push(...pv.matches);
   }
   return { matches, resolveSrc };
 }
@@ -365,6 +403,7 @@ interface SchemeResult {
   standings: Standing[] | null;
   structure: Structure;
   roles: Record<PlayerId, Role>;
+  seeds: { upper: (PlayerId | undefined)[]; lower: (PlayerId | undefined)[] };
 }
 
 /** Une place du tableau : joueur connu, ou issue d'un barrage (vainqueur / perdant). */
@@ -379,7 +418,7 @@ function computeBarrageScheme(ctx: Ctx, pools: PoolView[]): SchemeResult {
   if (P <= 1) {
     const pool = pools[0];
     const standings = pool && pool.resolved ? pool.rows.map((r, i) => ({ playerId: r.id, place: i + 1, placeTo: i + 1 })) : null;
-    return { barrages: [], upper: [], lower: [], lowerPool: null, standings, structure, roles };
+    return { barrages: [], upper: [], lower: [], lowerPool: null, standings, structure, roles, seeds: { upper: [], lower: [] } };
   }
 
   // rôles à la sortie de chaque poule terminée
@@ -412,46 +451,69 @@ function computeBarrageScheme(ctx: Ctx, pools: PoolView[]): SchemeResult {
   });
 
   const allResolved = pools.every((p) => p.resolved);
+  const fixed = isRules2(data.config);
   const rowOf = new Map(pools.flatMap((p) => p.rows.map((r) => [r.id, r] as const)));
   const cmp = (x: PlayerId, y: PlayerId) => compareRows(rowOf.get(x)!, rowOf.get(y)!, ctx.seedIndex);
-  // ordre des barrages (pour les têtes de série) : selon les résultats du barragiste H
+  // ordre des barrages (pour les têtes de série) : placement fixe (force des poules) ou selon les résultats du barragiste H
   const barrageOrder = pairs.map((_, k) => k);
-  if (allResolved) barrageOrder.sort((x, y) => cmp(barrages[x].a!, barrages[y].a!) || x - y);
+  if (!fixed && allResolved) barrageOrder.sort((x, y) => cmp(barrages[x].a!, barrages[y].a!) || x - y);
+  const swaps = data.bracketSwaps ?? [];
 
   // ---- tableau supérieur : qualifiés d'office puis gagnants de barrage
   const upperSlots: Slot[] = [];
-  const direct: { id: PlayerId; rank: number; pool: number }[] = [];
-  for (const p of pools) p.rows.slice(0, directCount(p.players.length)).forEach((r, i) => direct.push({ id: r.id, rank: i + 1, pool: p.index }));
-  if (allResolved) {
-    direct.sort((x, y) => x.rank - y.rank || cmp(x.id, y.id));
-    for (const d of direct) upperSlots.push({ kind: 'player', id: d.id, pools: [d.pool], cls: `d${d.rank}` });
-  } else for (let i = 0; i < structure.direct; i++) upperSlots.push({ kind: 'player', id: undefined, pools: [], cls: 'd' });
+  if (fixed) {
+    // placement fixe : 1ers des poules (de la plus forte à la plus faible), puis 2es ; chaque place est connue dès la fin de sa poule
+    for (let rank = 1; rank <= 2; rank++)
+      for (const pool of strength) if (rank <= directCount(sizes[pool])) upperSlots.push({ kind: 'player', id: at(pool, rank), pools: [pool], cls: `d${rank}` });
+  } else {
+    const direct: { id: PlayerId; rank: number; pool: number }[] = [];
+    for (const p of pools) p.rows.slice(0, directCount(p.players.length)).forEach((r, i) => direct.push({ id: r.id, rank: i + 1, pool: p.index }));
+    if (allResolved) {
+      direct.sort((x, y) => x.rank - y.rank || cmp(x.id, y.id));
+      for (const d of direct) upperSlots.push({ kind: 'player', id: d.id, pools: [d.pool], cls: `d${d.rank}` });
+    } else for (let i = 0; i < structure.direct; i++) upperSlots.push({ kind: 'player', id: undefined, pools: [], cls: 'd' });
+  }
   for (const k of barrageOrder) upperSlots.push({ kind: 'barrage', k, pools: [pairs[k].h, pairs[k].l], cls: 'b' });
 
-  const upperPlan = buildClassification(structure.upper, (seed) => seed <= structure.direct);
-  const upperOrder = allResolved ? avoidSamePools(upperSlots, upperPlan.firstPairs, (x) => x.pools, (x) => x.cls) : upperSlots;
-  const upperSeeds = upperOrder.map((x) => (x.kind === 'player' ? x.id : allResolved ? (barrages[x.k].winner ?? undefined) : undefined));
+  const upperPlan = buildClassification(structure.upper, (seed) => seed <= structure.direct, fixed);
+  const upperOrder = fixed || allResolved ? avoidSamePools(upperSlots, upperPlan.firstPairs, (x) => x.pools, (x) => x.cls) : upperSlots;
+  const upperSeeds = applySwaps(
+    upperOrder.map((x) => (x.kind === 'player' ? x.id : fixed || allResolved ? (barrages[x.k].winner ?? undefined) : undefined)),
+    swaps,
+  );
   const up = computeBracket(ctx, upperPlan, upperSeeds, { prefix: 'br', tier: 'upper', offset: 0 });
-  const upperStandings = allResolved && upperSeeds.every((x) => x !== undefined) ? bracketStandings(upperPlan, up.matches, up.resolveSrc, 0) : null;
+  const upperStandings = (fixed || allResolved) && upperSeeds.every((x) => x !== undefined) ? bracketStandings(upperPlan, up.matches, up.resolveSrc, 0) : null;
 
   // ---- partie basse : perdants de barrage puis relégués
-  const relegated: { id: PlayerId; rank: number; pool: number }[] = [];
-  for (const p of pools) {
-    if (!p.resolved) continue;
-    const from = directCount(p.players.length) + 2;
-    p.rows.slice(from).forEach((r, i) => relegated.push({ id: r.id, rank: i + 1, pool: p.index }));
+  const relegatedSlots: Slot[] = [];
+  if (fixed) {
+    const maxRel = Math.max(0, ...sizes.map(relegatedCount));
+    for (let j = 0; j < maxRel; j++)
+      for (const pool of strength)
+        if (j < relegatedCount(sizes[pool])) relegatedSlots.push({ kind: 'player', id: at(pool, directCount(sizes[pool]) + 3 + j), pools: [pool], cls: `r${j + 1}` });
+  } else {
+    const relegated: { id: PlayerId; rank: number; pool: number }[] = [];
+    for (const p of pools) {
+      if (!p.resolved) continue;
+      const from = directCount(p.players.length) + 2;
+      p.rows.slice(from).forEach((r, i) => relegated.push({ id: r.id, rank: i + 1, pool: p.index }));
+    }
+    relegated.sort((x, y) => x.rank - y.rank || cmp(x.id, y.id));
+    if (allResolved) for (const r of relegated) relegatedSlots.push({ kind: 'player', id: r.id, pools: [r.pool], cls: `r${r.rank}` });
+    else if (structure.lowerMode === 'pool') for (const r of relegated) relegatedSlots.push({ kind: 'player', id: r.id, pools: [r.pool], cls: `r${r.rank}` });
+    else for (let i = 0; i < structure.relegated; i++) relegatedSlots.push({ kind: 'player', id: undefined, pools: [], cls: 'r' });
   }
-  relegated.sort((x, y) => x.rank - y.rank || cmp(x.id, y.id));
   const N = structure.upper;
   let lower: MatchView[] = [];
   let lowerPool: PoolView | null = null;
   let lowerStandings: Standing[] | null = null;
+  let lowerSeeds: (PlayerId | undefined)[] = [];
   if (structure.lowerMode === 'pool') {
     // poule inférieure : chaque joueur entre dès qu'il est connu (les matchs déjà possibles se jouent)
     const slots: (PlayerId | undefined)[] = [
       ...barrageOrder.map((k) => barrages[k].loser ?? undefined),
-      ...relegated.map((r) => r.id),
-      ...Array.from({ length: structure.relegated - relegated.length }, () => undefined),
+      ...relegatedSlots.map((r) => (r.kind === 'player' ? r.id : undefined)),
+      ...Array.from({ length: structure.relegated - relegatedSlots.length }, () => undefined),
     ];
     lowerPool = computePool(ctx, {
       index: P,
@@ -461,29 +523,41 @@ function computeBarrageScheme(ctx: Ctx, pools: PoolView[]): SchemeResult {
       phase: 'lower_pool',
       matchId: (a, b) => (a < b ? `lp:${a}|${b}` : `lp:${b}|${a}`),
       tier: 'lower',
-      bestOf: bestOfFor(data, 'bracket'),
+      bestOf: fixed ? data.config.bestOfPools : bestOfFor(data, 'bracket'),
     });
     if (lowerPool.resolved) lowerStandings = lowerPool.rows.map((r, i) => ({ playerId: r.id, place: N + i + 1, placeTo: N + i + 1 }));
   } else if (structure.lowerMode === 'match' || structure.lowerMode === 'bracket') {
-    const slots: Slot[] = [...barrageOrder.map((k) => ({ kind: 'barrage', k, pools: [pairs[k].h, pairs[k].l], cls: 'b' }) as Slot)];
-    if (allResolved) for (const r of relegated) slots.push({ kind: 'player', id: r.id, pools: [r.pool], cls: `r${r.rank}` });
-    else for (let i = 0; i < structure.relegated; i++) slots.push({ kind: 'player', id: undefined, pools: [], cls: 'r' });
-    const plan = buildClassification(structure.lower, (seed) => seed > P);
-    const order = allResolved ? avoidSamePools(slots, plan.firstPairs, (x) => x.pools, (x) => x.cls) : slots;
-    const seeds = order.map((x) => (x.kind === 'player' ? x.id : allResolved ? (barrages[x.k].loser ?? undefined) : undefined));
-    const lw = computeBracket(ctx, plan, seeds, { prefix: 'lr', tier: 'lower', offset: N });
+    const slots: Slot[] = [...barrageOrder.map((k) => ({ kind: 'barrage', k, pools: [pairs[k].h, pairs[k].l], cls: 'b' }) as Slot), ...relegatedSlots];
+    const plan = buildClassification(structure.lower, (seed) => seed > P, fixed);
+    const order = fixed || allResolved ? avoidSamePools(slots, plan.firstPairs, (x) => x.pools, (x) => x.cls) : slots;
+    lowerSeeds = applySwaps(
+      order.map((x) => (x.kind === 'player' ? x.id : fixed || allResolved ? (barrages[x.k].loser ?? undefined) : undefined)),
+      swaps,
+    );
+    const lw = computeBracket(ctx, plan, lowerSeeds, { prefix: 'lr', tier: 'lower', offset: N });
     lower = lw.matches;
-    if (allResolved && seeds.every((x) => x !== undefined)) lowerStandings = bracketStandings(plan, lw.matches, lw.resolveSrc, N);
+    if ((fixed || allResolved) && lowerSeeds.every((x) => x !== undefined)) lowerStandings = bracketStandings(plan, lw.matches, lw.resolveSrc, N);
   }
 
   const lowerDone = structure.lowerMode === 'none' ? [] : lowerStandings;
   const standings = upperStandings && lowerDone ? [...upperStandings, ...lowerDone] : null;
-  return { barrages, upper: up.matches, lower, lowerPool, standings, structure, roles };
+  return { barrages, upper: up.matches, lower, lowerPool, standings, structure, roles, seeds: { upper: upperSeeds, lower: lowerSeeds } };
+}
+
+/** Applique les échanges manuels de places (les deux joueurs doivent être placés dans ce tableau). */
+function applySwaps(seeds: (PlayerId | undefined)[], swaps: [PlayerId, PlayerId][]): (PlayerId | undefined)[] {
+  const out = [...seeds];
+  for (const [x, y] of swaps) {
+    const i = out.indexOf(x);
+    const j = out.indexOf(y);
+    if (i >= 0 && j >= 0) [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
 }
 
 /** Calcule l'état complet (poules, tableau, classement final) à partir des données. */
 export function computeView(data: TournamentData): TournamentView {
-  const ctx: Ctx = { data, issues: [], seedIndex: new Map(data.entrants.map((e, i) => [e.id, i])) };
+  const ctx: Ctx = { data, issues: [], seedIndex: new Map(data.entrants.map((e, i) => [e.id, i])), poolSeq: 100, classPools: [] };
   const pools = hasPools(data.config) ? computePools(ctx) : [];
   let barrages: MatchView[] = [];
   let bracket: MatchView[] = [];
@@ -492,6 +566,8 @@ export function computeView(data: TournamentData): TournamentView {
   let structure: Structure | null = null;
   let roles: Record<PlayerId, Role> = {};
   let standings: Standing[] | null = null;
+  let bracketSeeds: TournamentView['bracketSeeds'] = { upper: [], lower: [] };
+  const classPools = isRules2(data.config);
 
   if (data.config.format === 'pools') {
     if (pools.every((p) => p.resolved)) {
@@ -501,6 +577,7 @@ export function computeView(data: TournamentData): TournamentView {
     const r = computeBarrageScheme(ctx, pools);
     ({ barrages, lower, lowerPool, standings, structure, roles } = r);
     bracket = r.upper;
+    bracketSeeds = r.seeds;
   } else {
     let seeds: (PlayerId | undefined)[];
     let rest: PlayerId[] = [];
@@ -516,13 +593,14 @@ export function computeView(data: TournamentData): TournamentView {
         const cross = crossPoolOrder(pools, ctx.seedIndex);
         const qualified = cross.order.filter((id) => cross.tierOf.get(id)! < (per > 0 ? per : Infinity));
         rest = cross.order.filter((id) => !qualified.includes(id));
-        const plan = buildBracket(qualified.length, data.config.integral, data.config.oddPolicy);
+        const plan = buildBracket(qualified.length, data.config.integral, data.config.oddPolicy, classPools);
         seeds = avoidSamePool(qualified, plan.firstPairs, cross.poolOf, cross.tierOf);
       } else seeds = Array.from({ length: q }, () => undefined);
     }
-    const plan = buildBracket(q, data.config.integral, data.config.oddPolicy);
+    const plan = buildBracket(q, data.config.integral, data.config.oddPolicy, classPools);
     const { matches, resolveSrc } = computeBracket(ctx, plan, seeds);
     bracket = matches;
+    bracketSeeds = { upper: seeds, lower: [] };
     if (seeds.every((s) => s !== undefined)) {
       const st = bracketStandings(plan, bracket, resolveSrc, 0);
       if (st) {
@@ -543,7 +621,7 @@ export function computeView(data: TournamentData): TournamentView {
   if (isBarrageScheme(data.config)) for (const w of poolShapeWarnings(data.pools)) ctx.issues.push({ level: 'warning', message: w });
   const real = matches.filter((m) => m.status !== 'bye');
   const played = real.filter((m) => m.status === 'done' || m.status === 'walkover').length;
-  return { pools, barrages, bracket, lower, lowerPool, structure, roles, matches, total: real.length, played, standings, complete: standings !== null, issues: ctx.issues };
+  return { pools, barrages, bracket, lower, lowerPool, classPools: ctx.classPools, bracketSeeds, structure, roles, matches, total: real.length, played, standings, complete: standings !== null, issues: ctx.issues };
 }
 
 // ------------------------------------------------------------------ actions (fonctions pures)
@@ -577,14 +655,17 @@ export function dependentPlayedMatches(view: TournamentView, matchId: string): M
   const out = new Set<string>();
   // une poule conditionne ses départages, les barrages et toute la suite ; un barrage conditionne
   // les tableaux et la poule inférieure ; un match de poule inférieure, ses départages
-  const later = (m: MatchView) => (m.phase === 'pool' || (m.phase === 'pool_barrage' && m.tier !== 'lower') ? 0 : m.phase === 'barrage' ? 1 : 2);
+  const mainBarrage = (m: MatchView) => m.phase === 'pool_barrage' && (m.poolIndex ?? 0) < view.pools.length;
+  const later = (m: MatchView) => (m.phase === 'pool' || mainBarrage(m) ? 0 : m.phase === 'barrage' ? 1 : 2);
   const roots = new Set([matchId]);
   const level = later(target);
+  const classPoolTarget = target.phase === 'lower_pool' || (target.phase === 'pool_barrage' && !mainBarrage(target));
   for (const m of view.matches) {
     if (m.id === matchId) continue;
-    if (level === 0 && ((m.phase === 'pool_barrage' && m.poolIndex === target.poolIndex && m.tier !== 'lower') || later(m) === 2)) roots.add(m.id);
+    if (level === 0 && ((mainBarrage(m) && m.poolIndex === target.poolIndex) || later(m) === 2)) roots.add(m.id);
     if (level === 1 && later(m) === 2) roots.add(m.id);
-    if ((target.phase === 'lower_pool' || (target.phase === 'pool_barrage' && target.tier === 'lower')) && m.phase === 'pool_barrage' && m.tier === 'lower') roots.add(m.id);
+    // un match de poule inférieure ou de classement conditionne les départages de cette poule
+    if (classPoolTarget && m.phase === 'pool_barrage' && !mainBarrage(m) && m.poolIndex === target.poolIndex) roots.add(m.id);
   }
   let grew = true;
   while (grew) {
@@ -664,4 +745,44 @@ export function purgeStale(data: TournamentData, view: TournamentView): Tourname
   const results = Object.fromEntries(Object.entries(data.results).filter(([id]) => known.has(id) && !stale.has(id)));
   if (Object.keys(results).length === Object.keys(data.results).length) return data;
   return { ...data, results };
+}
+
+/** Classement d'une égalité choisi par le gérant (même effet qu'un tirage au sort). */
+export function setTieOrder(data: TournamentData, key: string, order: PlayerId[]): TournamentData {
+  return { ...data, tieDraws: { ...data.tieDraws, [key]: order } };
+}
+
+/**
+ * Joueurs qu'on peut encore déplacer dans un tableau : placés comme têtes de série et n'ayant
+ * encore ni joué ni commencé de match dans ce tableau.
+ */
+export function bracketSwapCandidates(view: TournamentView): { upper: PlayerId[]; lower: PlayerId[] } {
+  const out = { upper: [] as PlayerId[], lower: [] as PlayerId[] };
+  for (const tier of ['upper', 'lower'] as const) {
+    const started = new Set(
+      view.matches
+        .filter((m) => (m.phase === 'bracket' || m.phase === 'prelim') && (m.tier ?? 'upper') === tier && (m.status === 'done' || m.status === 'live' || m.status === 'walkover'))
+        .flatMap((m) => [m.a, m.b]),
+    );
+    out[tier] = view.bracketSeeds[tier].filter((id): id is PlayerId => !!id && !started.has(id));
+  }
+  return out;
+}
+
+/** Échange deux joueurs dans un tableau, avant leur premier match de tableau. */
+export function swapBracketPlayers(data: TournamentData, x: PlayerId, y: PlayerId): TournamentData {
+  if (data.config.format === 'bracket') return swapPlayers(data, x, y);
+  return { ...data, bracketSwaps: [...(data.bracketSwaps ?? []), [x, y]] };
+}
+
+// ------------------------------------------------------------------ matchs amicaux
+
+export function startFriendly(data: TournamentData, a: PlayerId, b: PlayerId, table: number, at = Date.now()): TournamentData {
+  const f = { id: `am:${a}|${b}|${at}`, a, b, table, startedAt: at };
+  return { ...data, friendlies: [...(data.friendlies ?? []), f] };
+}
+
+/** Termine un match amical, avec le vainqueur au score acquis (ou null). */
+export function endFriendly(data: TournamentData, id: string, winner: PlayerId | null, at = Date.now()): TournamentData {
+  return { ...data, friendlies: (data.friendlies ?? []).map((f) => (f.id === id ? { ...f, endedAt: at, winner } : f)) };
 }

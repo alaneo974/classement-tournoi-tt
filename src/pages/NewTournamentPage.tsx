@@ -5,6 +5,7 @@ import { computeRanking } from '../domain/rankings';
 import { playerName, type Player, type Season } from '../domain/types';
 import type { TournamentRecord } from '../domain/tournament';
 import {
+  bracketMinMatches,
   buildBracket,
   buildClassification,
   DEFAULT_CONFIG,
@@ -12,6 +13,7 @@ import {
   possiblePoolCounts,
   prefersBarrage,
   realMatchCount,
+  recommendFormat,
   structureFor,
   type BestOf,
   type Format,
@@ -20,7 +22,7 @@ import {
 } from '../engine';
 import { navigate } from '../lib/router';
 import { toast } from '../ui/dialogs';
-import { Alert, Button, Card, Checkbox, Field, Input, PageHeader, Segmented, Select } from '../ui/kit';
+import { Alert, Badge, Button, Card, Checkbox, Field, Input, PageHeader, Segmented, Select } from '../ui/kit';
 
 const NONE_P: Player[] = [];
 const NONE_S: Season[] = [];
@@ -47,9 +49,9 @@ function toConfig(choice: FormatChoice): Pick<TournamentConfig, 'format' | 'inte
 function schemeSummary(sizes: number[]) {
   const st = structureFor(sizes);
   if (st.pools < 2) return null;
-  const upperMatches = realMatchCount(buildClassification(st.upper, (s) => s <= st.direct));
+  const upperMatches = realMatchCount(buildClassification(st.upper, (s) => s <= st.direct, true));
   const lowerMatches =
-    st.lowerMode === 'pool' ? (st.lower * (st.lower - 1)) / 2 : st.lowerMode === 'match' || st.lowerMode === 'bracket' ? realMatchCount(buildClassification(st.lower, (s) => s > st.pools)) : 0;
+    st.lowerMode === 'pool' ? (st.lower * (st.lower - 1)) / 2 : st.lowerMode === 'match' || st.lowerMode === 'bracket' ? realMatchCount(buildClassification(st.lower, (s) => s > st.pools, true)) : 0;
   const lowerText = st.lowerMode === 'pool' ? `poule inférieure de ${st.lower}` : st.lowerMode === 'match' ? 'un match pour les 2 derniers' : `tableau inférieur de ${st.lower}`;
   return { st, matches: st.barrages + upperMatches + lowerMatches, text: `${st.barrages} barrages · tableau supérieur de ${st.upper} (${st.direct} qualifiés d’office) · ${lowerText}` };
 }
@@ -98,7 +100,17 @@ export function NewTournamentPage() {
   const autoSizes = withPools ? poolSizesFor({ ...sizeCfg, poolCount: undefined }, n) : [];
   const counts = possiblePoolCounts(n);
   const scheme = fmt.format === 'pools_bracket' ? schemeSummary(sizes) : null;
-  const plan = fmt.format === 'bracket' && n >= 2 ? buildBracket(n, fmt.integral, cfg.oddPolicy) : null;
+  const plan = fmt.format === 'bracket' && n >= 2 ? buildBracket(n, fmt.integral, cfg.oddPolicy, true) : null;
+  const advice = n >= 2 ? recommendFormat(n) : null;
+  const isAdvised = (c: FormatChoice) => !!advice && advice.choice === c;
+  const followsAdvice = !!advice && advice.choice === choice && (advice.choice !== 'pools' || cfg.poolCount === 1);
+  const adviceLabel = !advice ? '' : advice.choice === 'pools' ? 'une poule unique (tout le monde se rencontre)' : advice.choice === 'pools_bracket' ? 'poules + tableau' : 'un match';
+  const applyAdvice = () => {
+    if (!advice) return;
+    setChoice(advice.choice);
+    setCfg({ ...cfg, poolCount: advice.choice === 'pools' ? 1 : undefined });
+  };
+  const oneMatchWarning = choice === 'bracket' && n >= 3 && bracketMinMatches(n, true, cfg.oddPolicy) <= 1;
   const poolMatches = sizes.reduce((a, s) => a + (s * (s - 1)) / 2, 0);
   const bracketMatches = plan ? realMatchCount(plan) : (scheme?.matches ?? 0);
   const minPlayers = withPools ? 3 : 2;
@@ -192,6 +204,18 @@ export function NewTournamentPage() {
         </Card>
 
         <Card title="3. Format">
+          {advice && n >= 3 && (
+            <div className="mb-3">
+              <Alert tone={followsAdvice ? 'green' : 'blue'}>
+                Formule conseillée pour {n} joueurs : <strong>{adviceLabel}</strong>.
+                {!followsAdvice && (
+                  <Button size="sm" className="ml-2 mt-1" onClick={applyAdvice}>
+                    Appliquer
+                  </Button>
+                )}
+              </Alert>
+            </div>
+          )}
           <div className="grid gap-2" role="radiogroup">
             {FORMATS.map((f) => (
               <button
@@ -202,24 +226,37 @@ export function NewTournamentPage() {
                 onClick={() => setChoice(f.value)}
                 className={`rounded-xl border-2 p-3 text-left ${choice === f.value ? 'border-brand-600 bg-brand-50 dark:bg-brand-700/20' : 'border-slate-200 dark:border-slate-700'}`}
               >
-                <span className="block font-bold">{f.title}</span>
+                <span className="flex items-center gap-2 font-bold">
+                  {f.title}
+                  {isAdvised(f.value) && <Badge tone="green">{f.value === 'pools' ? 'Conseillé (poule unique)' : 'Conseillé'}</Badge>}
+                </span>
                 <span className="block text-sm text-slate-500 dark:text-slate-400">{f.desc}</span>
               </button>
             ))}
           </div>
+          {oneMatchWarning && (
+            <div className="mt-3">
+              <Alert tone="amber">
+                Avec {n} joueurs en tableau seul, un joueur ne jouera qu’<strong>un seul match</strong>. Formule conseillée : {adviceLabel}.
+              </Alert>
+            </div>
+          )}
         </Card>
 
         <Card title="4. Réglages">
           <div className="space-y-4">
-            {withPools && (
-              <Field label="Matchs de poule au meilleur des">
+            {(withPools || fmt.integral) && (
+              <Field label="Matchs de poule au meilleur des" hint={withBracket ? 'Dans les tableaux, on saisit seulement le vainqueur : le nombre de manches ne sert qu’aux poules (y compris les poules de classement).' : undefined}>
                 <Segmented<BestOf> value={cfg.bestOfPools} onChange={(v) => setCfg({ ...cfg, bestOfPools: v })} options={bestOfOptions} />
               </Field>
             )}
-            {withBracket && (
-              <Field label={fmt.format === 'pools_bracket' ? 'Barrages et tableaux au meilleur des' : 'Matchs de tableau au meilleur des'}>
-                <Segmented<BestOf> value={cfg.bestOfBracket} onChange={(v) => setCfg({ ...cfg, bestOfBracket: v })} options={bestOfOptions} />
-              </Field>
+            {(withPools || fmt.integral) && (
+              <Checkbox
+                label="Saisir les points des manches en poule"
+                description="Ex. 11-8, 11-7, 16-14 : en cas d’égalité, le classement de la poule se départage aux points."
+                checked={!!cfg.poolSetDetail}
+                onChange={(v) => setCfg({ ...cfg, poolSetDetail: v })}
+              />
             )}
             <Field label="Nombre de tables">
               <div className="flex items-center gap-3">

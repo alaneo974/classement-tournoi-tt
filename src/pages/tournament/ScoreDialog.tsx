@@ -5,11 +5,13 @@ import {
   dependentPlayedMatches,
   purgeStale,
   recordResult,
+  resultText,
   setsToWin,
   startMatch,
   stopMatch,
   validateScore,
   validateSetDetail,
+  winnerOnlyPhase,
   withdraw,
   type MatchView,
   type SetScore,
@@ -21,7 +23,8 @@ import { useT } from './shared';
 export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () => void }) {
   const { data, view, name, update, locked } = useT();
   const w = setsToWin(match.bestOf);
-  const [detail, setDetail] = useState(false);
+  const winnerOnly = winnerOnlyPhase(match.phase);
+  const [detail, setDetail] = useState(!winnerOnly && !!data.config.poolSetDetail);
   const initial = match.result && !match.result.walkover ? match.result.sets : undefined;
   const [sets, setSets] = useState<{ a: string; b: string }[]>(() =>
     initial?.length ? initial.map((s) => ({ a: String(s.a), b: String(s.b) })) : Array.from({ length: match.bestOf }, () => ({ a: '', b: '' })),
@@ -31,10 +34,10 @@ export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () 
   const b = match.b!;
   const editing = !!match.result && match.status === 'done';
 
-  const submit = async (setsA: number, setsB: number, detailSets?: SetScore[]) => {
-    const err = validateScore(setsA, setsB, match.bestOf) ?? (detailSets ? validateSetDetail(detailSets, setsA, setsB, match.bestOf) : null);
+  const submit = async (setsA: number, setsB: number, detailSets?: SetScore[], onlyWinner = false) => {
+    const err = onlyWinner ? null : (validateScore(setsA, setsB, match.bestOf) ?? (detailSets ? validateSetDetail(detailSets, setsA, setsB, match.bestOf) : null));
     if (err) return setError(err);
-    let next = recordResult(data, match.id, { a, b, setsA, setsB, sets: detailSets });
+    let next = recordResult(data, match.id, { a, b, setsA, setsB, sets: detailSets, ...(onlyWinner ? { winnerOnly: true } : {}) });
     if (editing) {
       const winnerChanged = (setsA > setsB ? a : b) !== match.winner;
       const deps = dependentPlayedMatches(view, match.id);
@@ -53,7 +56,7 @@ export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () 
                 <ul className="list-disc pl-5">
                   {invalid.map((m) => (
                     <li key={m.id}>
-                      {m.label} : {name(m.stale!.a)} – {name(m.stale!.b)} ({m.stale!.setsA}-{m.stale!.setsB})
+                      {m.label} : {name(m.stale!.a)} – {name(m.stale!.b)} ({resultText(m.stale!)})
                     </li>
                   ))}
                 </ul>
@@ -65,7 +68,7 @@ export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () 
         }
       }
     }
-    await update(next, `Score enregistré : ${name(a)} ${setsA}-${setsB} ${name(b)}`);
+    await update(next, onlyWinner ? `Victoire de ${name(setsA > setsB ? a : b)}` : `Score enregistré : ${name(a)} ${setsA}-${setsB} ${name(b)}`);
     onClose();
   };
 
@@ -101,8 +104,26 @@ export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () 
           <div className="rounded-xl bg-slate-100 p-2 text-lg font-bold dark:bg-slate-800">{name(b)}</div>
         </div>
         {locked && <Alert>Tournoi clôturé : rouvrez-le pour modifier un score.</Alert>}
-        {match.stale && <Alert tone="red">Un score saisi ({match.stale.setsA}-{match.stale.setsB}) concerne d’autres joueurs : il est ignoré.</Alert>}
-        {!detail ? (
+        {match.stale && <Alert tone="red">Un score saisi ({resultText(match.stale)}) concerne d’autres joueurs : il est ignoré.</Alert>}
+        {winnerOnly ? (
+          <>
+            <p className="text-center text-sm text-slate-500">Qui a gagné ? — un appui suffit</p>
+            <div className="grid grid-cols-2 gap-3">
+              {[a, b].map((p) => (
+                <Button
+                  key={p}
+                  size="lg"
+                  disabled={locked}
+                  className="min-h-20 text-lg leading-tight"
+                  variant={match.status === 'done' && match.winner === p ? 'success' : 'primary'}
+                  onClick={() => submit(p === a ? 1 : 0, p === b ? 1 : 0, undefined, true)}
+                >
+                  {name(p)} gagne
+                </Button>
+              ))}
+            </div>
+          </>
+        ) : !detail ? (
           <>
             <p className="text-center text-sm text-slate-500">Score en manches (meilleur des {match.bestOf}) — un appui suffit</p>
             <div className="grid grid-cols-2 gap-3">
@@ -170,7 +191,7 @@ export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () 
                 variant="secondary"
                 className="w-full"
                 onClick={async () => {
-                  const used = new Set(Object.values(data.live).map((l) => l.table));
+                  const used = new Set([...Object.values(data.live).map((l) => l.table), ...(data.friendlies ?? []).filter((f) => f.endedAt === undefined).map((f) => f.table)]);
                   const table = Array.from({ length: Math.max(1, data.config.tables) }, (_, i) => i + 1).find((t) => !used.has(t));
                   if (!table) return toast('Toutes les tables sont occupées', 'error');
                   await update(startMatch(data, match.id, table));

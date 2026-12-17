@@ -59,7 +59,7 @@ export function simulate(config: TournamentConfig, n: number, opts: SimOptions =
     if (view.complete) return { data, steps: step };
     const ready = view.matches.filter((m) => m.status === 'ready' || m.status === 'live');
     if (ready.length === 0) {
-      const ties = [...view.pools, ...(view.lowerPool ? [view.lowerPool] : [])].flatMap((p) => p.ties).filter((t) => t.remedy === 'draw');
+      const ties = [...view.pools, ...(view.lowerPool ? [view.lowerPool] : []), ...view.classPools].flatMap((p) => p.ties).filter((t) => t.remedy === 'draw');
       if (!ties.length) throw new Error(`Tournoi bloqué (n=${n}, format=${config.format}) : ${JSON.stringify(view.issues)}`);
       for (const t of ties) data = drawTie(data, t.key, t.players, rand);
       continue;

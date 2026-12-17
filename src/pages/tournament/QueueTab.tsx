@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { buildQueue, startMatch, type MatchView, type PoolView } from '../../engine';
-import { Alert, Badge, Button, Card } from '../../ui/kit';
+import { buildQueue, endFriendly, startFriendly, startMatch, type Assignment, type Friendly, type MatchView, type PoolView, type TournamentData } from '../../engine';
+import { Alert, Badge, Button, Card, Modal } from '../../ui/kit';
 import { MatchLine, ROLE_LABEL, ROLE_TONE, useT } from './shared';
 
 function Players({ m }: { m: MatchView }) {
@@ -9,6 +9,47 @@ function Players({ m }: { m: MatchView }) {
     <span className="text-lg font-bold leading-tight">
       {name(m.a)} <span className="font-normal text-slate-500">vs</span> {name(m.b)}
     </span>
+  );
+}
+
+/**
+ * Fin d'un ou plusieurs matchs amicaux : vainqueur au score acquis (pour information), puis action suivante
+ * (lancer le match officiel). Les amicaux ne comptent pour rien.
+ */
+function EndFriendlyDialog({ friendlies, onDone, onClose }: { friendlies: Friendly[]; onDone?: (d: TournamentData) => Promise<void>; onClose: () => void }) {
+  const { name, data, update } = useT();
+  const [i, setI] = useState(0);
+  const [acc, setAcc] = useState<TournamentData>(data);
+  const f = friendlies[i];
+  const choose = async (winner: string | null) => {
+    const next = endFriendly(acc, f.id, winner);
+    if (i + 1 < friendlies.length) {
+      setAcc(next);
+      setI(i + 1);
+      return;
+    }
+    if (onDone) await onDone(next);
+    else await update(next, winner ? `Amical : victoire de ${name(winner)}` : 'Amical terminé');
+    onClose();
+  };
+  return (
+    <Modal open onClose={onClose} title={onDone ? 'Arrêter le match amical' : 'Terminer le match amical'}>
+      <div className="space-y-3">
+        <p className="text-sm text-slate-500">
+          {name(f.a)} – {name(f.b)} (table {f.table}). Qui mène au score acquis ? Le résultat d’un amical ne compte pas.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          {[f.a, f.b].map((p) => (
+            <Button key={p} size="lg" className="min-h-16 leading-tight" onClick={() => choose(p)}>
+              {name(p)} gagne
+            </Button>
+          ))}
+        </div>
+        <Button variant="secondary" className="w-full" onClick={() => choose(null)}>
+          Sans résultat
+        </Button>
+      </div>
+    </Modal>
   );
 }
 
@@ -56,9 +97,27 @@ function PoolRankings() {
 
 export function QueueTab() {
   const { data, view, update, openScore, locked, name } = useT();
-  const queue = useMemo(() => buildQueue(view, data.config.tables), [view, data.config.tables]);
+  const queue = useMemo(
+    () => buildQueue(view, data.config.tables, { players: data.entrants.map((e) => e.id), friendlies: data.friendlies, withdrawn: data.withdrawn }),
+    [view, data.config.tables, data.entrants, data.friendlies, data.withdrawn],
+  );
   const [showDone, setShowDone] = useState(false);
+  const [ending, setEnding] = useState<{ friendlies: Friendly[]; then?: (d: TournamentData) => Promise<void> } | null>(null);
   const next = queue.toAnnounce[0];
+
+  /** lance un match officiel, en arrêtant d'abord les amicaux qui le bloquent */
+  const launch = (a: Assignment) => {
+    if (!a.friendlies.length) return update(startMatch(data, a.match.id, a.table));
+    setEnding({ friendlies: a.friendlies, then: (d) => update(startMatch(d, a.match.id, a.table)) });
+  };
+  const conflictText = (a: Assignment) =>
+    a.friendlies
+      .map((f) => {
+        const ps = [a.match.a, a.match.b];
+        const who = [f.a, f.b].filter((p) => ps.includes(p));
+        return who.length ? `${who.map(name).join(' et ')} ${who.length > 1 ? 'sont' : 'est'} en match amical (table ${f.table})` : `La table ${f.table} est prise par un match amical`;
+      })
+      .join(' · ');
 
   if (view.complete) {
     return (
@@ -79,9 +138,14 @@ export function QueueTab() {
           <p className="mt-1 text-2xl font-extrabold">Table {next.table}</p>
           <Players m={next.match} />
           <p className="text-sm text-slate-500">{next.match.label}</p>
+          {next.friendlies.length > 0 && (
+            <div className="mt-2">
+              <Alert tone="amber">{conflictText(next)} : il faut arrêter ce match amical pour lancer le match officiel.</Alert>
+            </div>
+          )}
           <div className="mt-3 grid grid-cols-2 gap-2">
-            <Button size="lg" onClick={() => update(startMatch(data, next.match.id, next.table))}>
-              Lancer
+            <Button size="lg" onClick={() => launch(next)}>
+              {next.friendlies.length ? 'Arrêter l’amical et lancer' : 'Lancer'}
             </Button>
             <Button size="lg" variant="secondary" onClick={() => openScore(next.match)}>
               Score
@@ -104,9 +168,10 @@ export function QueueTab() {
                 <span className="min-w-0 flex-1">
                   <Players m={a.match} />
                   <span className="block text-xs text-slate-500">{a.match.label}</span>
+                  {a.friendlies.length > 0 && <span className="block text-xs font-semibold text-amber-600 dark:text-amber-400">{conflictText(a)}</span>}
                 </span>
-                <Button size="sm" onClick={() => update(startMatch(data, a.match.id, a.table))}>
-                  Lancer
+                <Button size="sm" onClick={() => launch(a)}>
+                  {a.friendlies.length ? 'Arrêter l’amical' : 'Lancer'}
                 </Button>
               </li>
             ))}
@@ -116,11 +181,11 @@ export function QueueTab() {
             className="mt-3 w-full"
             onClick={() => {
               let d = data;
-              for (const a of queue.toAnnounce) d = startMatch(d, a.match.id, a.table);
+              for (const a of queue.toAnnounce) if (!a.friendlies.length) d = startMatch(d, a.match.id, a.table);
               update(d);
             }}
           >
-            Tout lancer ({queue.toAnnounce.length} tables)
+            Tout lancer ({queue.toAnnounce.filter((a) => !a.friendlies.length).length} tables)
           </Button>
         </Card>
       )}
@@ -150,6 +215,44 @@ export function QueueTab() {
           <p className="mt-2 text-sm text-slate-500">Table(s) libre(s) : {queue.freeTables.join(', ')} — en attente de joueurs disponibles.</p>
         )}
       </Card>
+
+      {!locked && (queue.friendlies.length > 0 || queue.suggestions.length > 0) && (
+        <Card title="Matchs amicaux">
+          <p className="mb-2 text-sm text-slate-500">Pour les joueurs en attente : ils ne comptent pas et s’arrêtent dès qu’un match officiel les appelle.</p>
+          <ul className="space-y-2">
+            {queue.friendlies.map((f) => (
+              <li key={f.id} className="flex items-center gap-3 rounded-xl bg-sky-100 p-3 dark:bg-sky-900/40">
+                <span className="flex size-12 shrink-0 flex-col items-center justify-center rounded-xl bg-sky-500 text-white">
+                  <span className="text-[10px] font-semibold uppercase">Table</span>
+                  <span className="text-lg font-extrabold leading-none">{f.table}</span>
+                </span>
+                <span className="min-w-0 flex-1 font-bold leading-tight">
+                  {name(f.a)} <span className="font-normal text-slate-500">vs</span> {name(f.b)}
+                  <span className="block text-xs font-normal text-slate-500">Amical en cours</span>
+                </span>
+                <Button size="sm" variant="secondary" onClick={() => setEnding({ friendlies: [f] })}>
+                  Terminer
+                </Button>
+              </li>
+            ))}
+            {queue.suggestions.map((sug) => (
+              <li key={`${sug.a}-${sug.b}`} className="flex items-center gap-3 rounded-xl border border-dashed border-sky-400 p-3">
+                <span className="flex size-12 shrink-0 flex-col items-center justify-center rounded-xl bg-slate-200 dark:bg-slate-800">
+                  <span className="text-[10px] font-semibold uppercase">Table</span>
+                  <span className="text-lg font-extrabold leading-none">{sug.table}</span>
+                </span>
+                <span className="min-w-0 flex-1 font-bold leading-tight">
+                  {name(sug.a)} <span className="font-normal text-slate-500">vs</span> {name(sug.b)}
+                  <span className="block text-xs font-normal text-slate-500">Amical proposé</span>
+                </span>
+                <Button size="sm" onClick={() => update(startFriendly(data, sug.a, sug.b, sug.table), `Amical lancé table ${sug.table}`)}>
+                  Lancer
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {queue.upcoming.length > 0 && (
         <Card title={`À venir (${queue.upcoming.length})`}>
@@ -193,6 +296,7 @@ export function QueueTab() {
           </ul>
         )}
       </Card>
+      {ending && <EndFriendlyDialog friendlies={ending.friendlies} onDone={ending.then} onClose={() => setEnding(null)} />}
     </div>
   );
 }
