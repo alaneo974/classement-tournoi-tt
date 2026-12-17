@@ -56,3 +56,21 @@ export function orient(r: MatchResult, a: PlayerId, b: PlayerId): MatchResult | 
   if (r.a === b && r.b === a) return { ...r, a, b, setsA: r.setsB, setsB: r.setsA, sets: r.sets?.map((s) => ({ a: s.b, b: s.a })) };
   return null;
 }
+
+/** Texte court d'un résultat : « 3-1 », « V » (vainqueur seul) ou « forfait ». */
+export function resultText(r: MatchResult): string {
+  if (r.walkover) return 'forfait';
+  if (r.winnerOnly) return 'V';
+  return `${r.setsA}-${r.setsB}`;
+}
+
+/** Saisie du vainqueur seul (matchs de tableau, barrages, départages) ; score en manches pour les poules. */
+export const winnerOnlyPhase = (phase: string) => phase !== 'pool' && phase !== 'lower_pool';
+
+/** Score d'un côté du match pour les arbres de tableau : manches, ou ✓ pour le vainqueur seul / forfait. */
+export function sideText(r: MatchResult | undefined, side: 'a' | 'b'): string {
+  if (!r) return '';
+  const won = (side === 'a') === r.setsA > r.setsB;
+  if (r.walkover || r.winnerOnly) return won ? '✓' : '';
+  return String(side === 'a' ? r.setsA : r.setsB);
+}

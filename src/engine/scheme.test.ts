@@ -116,7 +116,7 @@ describe('poules + tableau : simulation de 3 à 48 joueurs et échantillon jusqu
     const { data, view } = run(18, {}, { seed: 3 });
     expect(data.pools.map((p) => p.length)).toEqual([4, 4, 5, 5]);
     expect(view.structure).toMatchObject({ direct: 6, upper: 10, lower: 8 });
-    const firstRound = view.bracket.filter((m) => m.order === 1 && m.status !== 'bye');
+    const firstRound = view.bracket.filter((m) => m.order === 1 && m.status !== 'bye' && m.phase !== 'lower_pool');
     // 2 matchs préliminaires entre les 4 gagnants de barrage, les 6 qualifiés d'office attendent
     expect(firstRound).toHaveLength(2);
     for (const m of firstRound) {
@@ -139,7 +139,7 @@ describe('poules + tableau : simulation de 3 à 48 joueurs et échantillon jusqu
     for (let seed = 1; seed <= 20; seed++) {
       const { data, view } = run(16, { drawMode: 'random' }, { seed });
       const poolOf = new Map(data.pools.flatMap((p, i) => p.map((id) => [id, i] as const)));
-      for (const m of view.bracket.filter((x) => x.order === 1)) expect(poolOf.get(m.a!)).not.toBe(poolOf.get(m.b!));
+      for (const m of view.bracket.filter((x) => x.order === 1 && x.phase !== 'lower_pool')) expect(poolOf.get(m.a!)).not.toBe(poolOf.get(m.b!));
     }
   });
 });
@@ -202,7 +202,7 @@ describe('poules + tableau : cas particuliers', () => {
       const { data, view } = run(n);
       expect(view.structure!.lowerMode).toBe('bracket');
       expect(view.lower.length).toBeGreaterThan(0);
-      expect(view.lower.every((m) => m.tier === 'lower' && /^Places|^Préliminaire/.test(m.label))).toBe(true);
+      expect(view.lower.every((m) => m.tier === 'lower' && /^Places|^Préliminaire|^Poule places|^Départage poule places/.test(m.label))).toBe(true);
       checkComplete(data, view);
     }
   });

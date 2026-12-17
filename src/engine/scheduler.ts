@@ -1,8 +1,25 @@
-import type { MatchView, PlayerId, TournamentView } from './types';
+import type { Friendly, MatchView, PlayerId, TournamentView } from './types';
 
 export interface Assignment {
   table: number;
   match: MatchView;
+  /** matchs amicaux à arrêter avant de lancer ce match (joueur ou table pris) */
+  friendlies: Friendly[];
+}
+
+/** Match amical proposé à des joueurs en attente, sur une table libre. */
+export interface FriendlySuggestion {
+  a: PlayerId;
+  b: PlayerId;
+  table: number;
+}
+
+/** Données utiles aux matchs amicaux. */
+export interface QueueExtra {
+  friendlies?: Friendly[];
+  /** tous les participants */
+  players?: PlayerId[];
+  withdrawn?: Record<PlayerId, number>;
 }
 
 export interface Queue {
@@ -17,6 +34,10 @@ export interface Queue {
   /** matchs terminés, du plus récent au plus ancien */
   done: MatchView[];
   freeTables: number[];
+  /** matchs amicaux en cours */
+  friendlies: Friendly[];
+  /** matchs amicaux proposés (tables libres, joueurs en attente) */
+  suggestions: FriendlySuggestion[];
 }
 
 const players = (m: MatchView) => [m.a, m.b].filter((x): x is PlayerId => !!x);
@@ -29,8 +50,10 @@ const players = (m: MatchView) => [m.a, m.b].filter((x): x is PlayerId => !!x);
  * - fait passer les barrages en premier (ils débloquent les tableaux), puis les joueurs qui ont le plus
  *   de matchs restants, puis les tours des tableaux dans l'ordre.
  */
-export function buildQueue(view: TournamentView, tables: number): Queue {
+export function buildQueue(view: TournamentView, tables: number, extra: QueueExtra = {}): Queue {
   const nTables = Math.max(1, tables);
+  const friendlies = (extra.friendlies ?? []).filter((f) => f.endedAt === undefined);
+  const friendlyTable = new Set(friendlies.map((f) => f.table));
   const live = view.matches.filter((m) => m.status === 'live').sort((a, b) => (a.live?.table ?? 0) - (b.live?.table ?? 0));
   const used = new Set(live.map((m) => m.live!.table));
   const freeTables = Array.from({ length: nTables }, (_, i) => i + 1).filter((t) => !used.has(t));
@@ -71,16 +94,42 @@ export function buildQueue(view: TournamentView, tables: number): Queue {
   const toAnnounce: Assignment[] = [];
   const taken = new Set(busy);
   const assigned = new Set<string>();
-  for (const table of freeTables) {
+  // les matchs officiels passent avant les amicaux : tables sans amical d'abord, puis tables d'amicaux
+  const tableOrder = [...freeTables.filter((t) => !friendlyTable.has(t)), ...freeTables.filter((t) => friendlyTable.has(t))];
+  for (const table of tableOrder) {
     const m = sorted.find((c) => !assigned.has(c.id) && players(c).every((p) => !taken.has(p)));
     if (!m) break;
     assigned.add(m.id);
     players(m).forEach((p) => taken.add(p));
-    toAnnounce.push({ table, match: m });
+    const ps = players(m);
+    toAnnounce.push({ table, match: m, friendlies: friendlies.filter((f) => f.table === table || ps.includes(f.a) || ps.includes(f.b)) });
   }
   const upcoming = sorted
     .filter((m) => !assigned.has(m.id))
     .map((match) => ({ match, busy: players(match).filter((p) => taken.has(p)), resting: players(match).filter((p) => resting.has(p)) }));
   const waiting = view.matches.filter((m) => m.status === 'pending');
-  return { live, toAnnounce, upcoming, waiting, done, freeTables };
+
+  // ---- matchs amicaux : joueurs en attente sur les tables qui restent libres
+  const usedTables = new Set([...toAnnounce.map((a) => a.table), ...friendlyTable]);
+  const spare = freeTables.filter((t) => !usedTables.has(t));
+  const inFriendly = new Set(friendlies.flatMap((f) => [f.a, f.b]));
+  const lastActive = new Map<PlayerId, number>();
+  const touch = (p: PlayerId, at: number) => lastActive.set(p, Math.max(lastActive.get(p) ?? 0, at));
+  for (const m of done) for (const p of players(m)) touch(p, m.result!.at);
+  for (const f of extra.friendlies ?? []) for (const p of [f.a, f.b]) touch(p, f.endedAt ?? f.startedAt);
+  const idle = (extra.players ?? [])
+    .filter((p) => !taken.has(p) && !inFriendly.has(p) && !(p in (extra.withdrawn ?? {})))
+    .sort((x, y) => (lastActive.get(x) ?? 0) - (lastActive.get(y) ?? 0));
+  const met = new Set((extra.friendlies ?? []).map((f) => [f.a, f.b].sort().join('|')));
+  const suggestions: FriendlySuggestion[] = [];
+  const pool = [...idle];
+  for (const table of spare) {
+    if (pool.length < 2) break;
+    const a = pool.shift()!;
+    let j = pool.findIndex((b) => !met.has([a, b].sort().join('|')));
+    if (j < 0) j = 0;
+    const [b] = pool.splice(j, 1);
+    suggestions.push({ a, b, table });
+  }
+  return { live, toAnnounce, upcoming, waiting, done, freeTables, friendlies, suggestions };
 }

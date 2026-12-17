@@ -8,3 +8,4 @@ export * from './tournament';
 export * from './scheduler';
 export * from './rng';
 export * from './award';
+export * from './advice';
