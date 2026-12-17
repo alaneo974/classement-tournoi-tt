@@ -4,7 +4,7 @@ import { db } from '../data/db';
 import { useClub, useGroups, usePlayers, useSeasons, useTournaments } from '../data/hooks';
 import { computeRanking } from '../domain/rankings';
 import { playerName } from '../domain/types';
-import { barrageRanks, computeView, directCount, roundRobinPairs, type MatchView, type PoolView, type TournamentData, type TournamentView } from '../engine';
+import { barrageRanks, computeView, directCount, resultText, roundRobinPairs, sideText, type MatchView, type PoolView, type TournamentData, type TournamentView } from '../engine';
 import { useRoute } from '../lib/router';
 import { placeLabel } from './tournament/StandingsTab';
 
@@ -125,11 +125,11 @@ function MatchBox({ m, name }: { m: MatchView; name: (id: string | null | undefi
     <div className="mb-2 w-48 break-inside-avoid border border-black text-xs">
       <div className="flex justify-between border-b border-black px-1 py-1">
         <span className={m.winner && m.winner === m.a ? 'font-bold' : ''}>{name(m.a)}</span>
-        <span>{m.result ? m.result.setsA : ''}</span>
+        <span>{sideText(m.result, 'a')}</span>
       </div>
       <div className="flex justify-between px-1 py-1">
         <span className={m.winner && m.winner === m.b ? 'font-bold' : ''}>{name(m.b)}</span>
-        <span>{m.result ? m.result.setsB : ''}</span>
+        <span>{sideText(m.result, 'b')}</span>
       </div>
     </div>
   );
@@ -192,7 +192,7 @@ function TournamentPrint({ id, what }: { id: string; what: string }) {
     );
   if (what === 'barrages' && view.structure)
     return (
-      <Sheet title={`${rec.name} – Barrages`} subtitle={`${subtitle} · meilleur des ${data.config.bestOfBracket}`}>
+      <Sheet title={`${rec.name} – Barrages`} subtitle={subtitle}>
         <p className="mb-3 text-sm">
           Gagnant : tableau supérieur (places 1 à {view.structure.upper}) · perdant : partie basse (places {view.structure.upper + 1} à {data.entrants.length}). Les
           qualifiés d’office et les relégués directs ne jouent pas de barrage (un match de moins).
@@ -216,7 +216,7 @@ function TournamentPrint({ id, what }: { id: string; what: string }) {
                 <td className={`${cell} whitespace-normal ${m.winner && m.winner === m.b ? 'font-bold' : ''}`}>{name(m.b)}</td>
                 <td className={cell} />
                 <td className={cell} />
-                <td className={`${cell} text-center font-bold`}>{m.result ? (m.result.walkover ? 'forfait' : `${m.result.setsA}-${m.result.setsB}`) : ''}</td>
+                <td className={`${cell} text-center font-bold`}>{m.result ? (m.result.winnerOnly ? `V : ${name(m.winner)}` : resultText(m.result)) : ''}</td>
               </tr>
             ))}
           </tbody>
@@ -227,7 +227,7 @@ function TournamentPrint({ id, what }: { id: string; what: string }) {
     const st = view.structure;
     const n = data.entrants.length;
     return (
-      <Sheet title={`${rec.name} – ${st ? 'Tableaux' : 'Tableau'}`} subtitle={`${subtitle} · meilleur des ${data.config.bestOfBracket}`}>
+      <Sheet title={`${rec.name} – ${st ? 'Tableaux' : 'Tableau'}`} subtitle={subtitle}>
         {st && <h2 className="mb-2 text-xl font-bold">Tableau supérieur · places 1 à {st.upper}</h2>}
         <BracketSheet matches={view.bracket} name={name} />
         {st && view.lower.length > 0 && (
@@ -240,7 +240,7 @@ function TournamentPrint({ id, what }: { id: string; what: string }) {
         )}
         {st && view.lowerPool && (
           <div className="mt-8 break-before-page">
-            <PoolSheet pool={view.lowerPool} view={view} name={name} bestOf={data.config.bestOfBracket} title={`Poule inférieure · places ${st.upper + 1} à ${n}`} />
+            <PoolSheet pool={view.lowerPool} view={view} name={name} bestOf={view.lowerPool.matches[0]?.bestOf ?? data.config.bestOfBracket} title={`Poule inférieure · places ${st.upper + 1} à ${n}`} />
           </div>
         )}
       </Sheet>

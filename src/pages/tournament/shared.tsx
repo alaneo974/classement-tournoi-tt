@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { Group } from '../../domain/types';
 import type { TournamentRecord } from '../../domain/tournament';
-import type { MatchView, PlayerId, TournamentData, TournamentView } from '../../engine';
+import { resultText, type MatchView, type PlayerId, type TournamentData, type TournamentView } from '../../engine';
 
 export interface TournamentCtx {
   rec: TournamentRecord;
@@ -23,9 +23,7 @@ export function useT(): TournamentCtx {
 }
 
 export function scoreText(m: MatchView): string {
-  if (!m.result) return '';
-  if (m.result.walkover) return 'forfait';
-  return `${m.result.setsA}-${m.result.setsB}`;
+  return m.result ? resultText(m.result) : '';
 }
 
 /** Ligne compacte d'un match : joueurs, score, statut. */
@@ -41,7 +39,7 @@ export function MatchLine({ m, onClick, compact }: { m: MatchView; onClick?: () 
       </span>
       <span className="shrink-0 text-right">
         {m.result ? (
-          <span className="block text-lg font-extrabold tabular-nums">{m.result.walkover ? 'WO' : `${m.result.setsA}-${m.result.setsB}`}</span>
+          <span className="block text-lg font-extrabold tabular-nums">{m.result.walkover ? 'WO' : m.result.winnerOnly ? '✓' : `${m.result.setsA}-${m.result.setsB}`}</span>
         ) : m.status === 'live' ? (
           <span className="block rounded-lg bg-amber-500 px-2 py-1 text-xs font-bold text-black">Table {m.live?.table}</span>
         ) : m.status === 'ready' ? (
