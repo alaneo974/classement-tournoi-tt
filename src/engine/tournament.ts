@@ -1,7 +1,8 @@
 import { barragePairs, barrageRanks, directCount, poolStrengthOrder, relegatedCount, structureFor, type Structure } from './barrages';
 import { buildBracket, buildClassification, compressPlaces, nodeLabel, staticByes, type BNode, type BracketPlan, type Src } from './bracket';
+import { formatAt, formulaLayout, groupStage, nodeStage, planFormula, tierPlans, type Formula, type Layout, type PlanConstraints } from './formula';
 import { orient, walkoverResult, winnerOf } from './match';
-import { bracketPoolSizes, POOL_MIN, poolBarrageId, poolMatchId, poolRows, poolShapeWarnings, poolSizes, randomDraw, rankPool, roundRobinPairs, snakeDraw, tieKey, tieRemedy } from './pools';
+import { bracketPoolSizes, POOL_MIN, poolBarrageId, poolMatchId, poolRows, poolShapeWarnings, poolSizes, randomDraw, rankPool, roundRobinPairs, sizesFor, snakeDraw, tieKey, tieRemedy } from './pools';
 import { shuffle } from './rng';
 import type { BestOf, Entrant, Issue, MatchResult, MatchView, PlayerId, PoolRow, PoolView, Role, Standing, TournamentConfig, TournamentData, TournamentView } from './types';
 
@@ -27,10 +28,42 @@ export const hasPools = (c: TournamentConfig) => c.format !== 'bracket';
 export const hasBracket = (c: TournamentConfig) => c.format !== 'pools';
 /** format « poules + tableau » avec barrages et tableaux supérieur / inférieur */
 export const isBarrageScheme = (c: TournamentConfig) => c.format === 'pools_bracket' && c.scheme === 'barrages';
+/** format « poules + tableau » à formule calculée (règles version 3) */
+export const isFormulaScheme = (c: TournamentConfig) => c.format === 'pools_bracket' && c.scheme === 'formula' && !!c.formula;
 
-/** Tailles des poules selon le format (règle des 4 poules pour « poules + tableau »). */
+/** Tailles des poules selon le format (formule calculée, ou règle des 4 poules pour « poules + tableau »). */
 export function poolSizesFor(config: TournamentConfig, n: number): number[] {
+  if (isFormulaScheme(config)) return sizesFor(n, Math.min(n, config.formula!.poolCount));
   return isBarrageScheme(config) ? bracketPoolSizes(n, config.poolCount) : poolSizes(n, config.poolCount);
+}
+
+/** Disposition réelle de la formule calculée (null pour les autres formats). */
+export function layoutOf(data: TournamentData): Layout | null {
+  return isFormulaScheme(data.config) ? formulaLayout(data.config.formula!, data.pools.map((p) => p.length)) : null;
+}
+
+/** Réglages d'un tournoi « poules + tableau » à formule calculée. */
+export function formulaConfig(base: TournamentConfig, formula: Formula, planInput: PlanConstraints): TournamentConfig {
+  return {
+    ...base,
+    format: 'pools_bracket',
+    integral: true,
+    scheme: 'formula',
+    rules: 3,
+    formula,
+    planInput,
+    poolCount: formula.poolCount,
+    bestOfPools: formula.formats[0],
+    bestOfBracket: formula.formats[formula.formats.length - 1],
+  };
+}
+
+/** Recalcule la formule si le nombre de joueurs a changé (absent, ajout). */
+export function replanIfNeeded(config: TournamentConfig, n: number): TournamentConfig {
+  if (!isFormulaScheme(config) || !config.planInput || config.formula!.players === n) return config;
+  const plan = planFormula(n, config.tables, config.planInput);
+  if (!plan) return config;
+  return formulaConfig(config, plan.best.formula, config.planInput);
 }
 
 /** Trie les participants par classement (tête de série 1 = plus de points), aléatoirement en cas d'égalité ou en tirage aléatoire. */
@@ -50,6 +83,7 @@ export function createTournament(config: TournamentConfig, entrants: Entrant[], 
 /** Refait le tirage (poules ou ordre du tableau) à partir de l'ordre des têtes de série. */
 export function redraw(data: TournamentData, rand: () => number = Math.random): TournamentData {
   const ids = data.entrants.map((e) => e.id);
+  data = { ...data, config: replanIfNeeded(data.config, ids.length) };
   const sizes = poolSizesFor(data.config, ids.length);
   const pools = hasPools(data.config) ? (data.config.drawMode === 'random' ? randomDraw(ids, sizes, rand) : snakeDraw(ids, sizes)) : [];
   return { ...data, pools, bracketOrder: hasBracket(data.config) && !hasPools(data.config) ? ids : [], results: {}, tieDraws: {}, live: {} };
@@ -250,6 +284,10 @@ interface BracketOpts {
   tier?: 'upper' | 'lower';
   /** décalage des places réelles (tableau inférieur : places à partir de N_sup + 1) */
   offset: number;
+  /** longueur des matchs d'un tour (formule calculée) */
+  nodeBestOf?: (depth: number) => BestOf;
+  /** longueur des matchs d'une poule de classement (formule calculée) */
+  poolBestOf?: (depth: number, size: number) => BestOf;
 }
 
 function lowerLabel(node: BNode, lo: number, hi: number): string {
@@ -290,7 +328,7 @@ function computeBracket(
       tier: opts.tier,
       label: opts.tier === 'lower' ? lowerLabel(node, realLo, realHi) : nodeLabel(node, realLo, realHi),
       order: node.depth,
-      bestOf: bestOfFor(ctx.data, 'bracket'),
+      bestOf: opts.nodeBestOf ? opts.nodeBestOf(node.depth) : bestOfFor(ctx.data, 'bracket'),
       a: resolveSrc(node.a),
       b: resolveSrc(node.b),
       status: 'pending',
@@ -319,7 +357,7 @@ function computeBracket(
       phase: 'lower_pool',
       matchId: (a, b) => `${opts.prefix}:${g.id}:${a < b ? `${a}|${b}` : `${b}|${a}`}`,
       tier: opts.tier,
-      bestOf: ctx.data.config.bestOfPools,
+      bestOf: opts.poolBestOf ? opts.poolBestOf(g.depth, g.srcs.length) : ctx.data.config.bestOfPools,
       places: { lo, hi },
     });
     const deps = g.srcs.flatMap((x) => (x.t === 'win' || x.t === 'lose' ? [`${opts.prefix}:${x.m}`] : []));
@@ -544,6 +582,115 @@ function computeBarrageScheme(ctx: Ctx, pools: PoolView[]): SchemeResult {
   return { barrages, upper: up.matches, lower, lowerPool, standings, structure, roles, seeds: { upper: upperSeeds, lower: lowerSeeds } };
 }
 
+// ------------------------------------------------------------------ format « poules + tableau » à formule calculée (règles version 3)
+
+function computeFormulaScheme(ctx: Ctx, pools: PoolView[]): SchemeResult {
+  const { data } = ctx;
+  const f = data.config.formula!;
+  const sizes = data.pools.map((p) => p.length);
+  const lay = formulaLayout(f, sizes);
+  const { P, barrage, cut } = lay;
+  const lowerMode: Structure['lowerMode'] =
+    lay.lowerSize <= 0 ? 'none' : lay.lowerSize === 1 ? 'single' : lay.lowerSize === 2 ? 'match' : lay.lowerShape?.kind === 'split' && lay.lowerShape.rounds === 0 ? 'pool' : 'bracket';
+  const structure: Structure = { pools: P, direct: lay.direct, barrages: barrage ? P : 0, relegated: lay.relegated, upper: lay.upperSize, lower: lay.lowerSize, lowerMode };
+  const roles: Record<PlayerId, Role> = {};
+  const none = { barrages: [], upper: [], lower: [], lowerPool: null, structure, roles, seeds: { upper: [], lower: [] } };
+  if (lay.tiers === 0) {
+    const pool = pools[0];
+    const standings = pool && pool.resolved ? pool.rows.map((r, i) => ({ playerId: r.id, place: i + 1, placeTo: i + 1 })) : null;
+    return { ...none, standings };
+  }
+  const upperRanks = barrage ? cut : lay.tiers === 1 ? Math.max(...sizes) : cut;
+  for (const p of pools) {
+    if (!p.resolved) continue;
+    p.rows.forEach((r, i) => (roles[r.id] = i < upperRanks ? 'direct' : barrage && i < cut + 2 ? 'barrage' : 'relegated'));
+  }
+  const strength = poolStrengthOrder(data.pools, ctx.seedIndex);
+  const at = (pool: number, rank: number) => (pools[pool].resolved ? pools[pool].rows[rank - 1]?.id : undefined);
+  const fmt = (stage: number) => formatAt(f.formats, stage);
+
+  // barrages croisés : rangs cut+1 (H) et cut+2 (L)
+  const pairs = barrage ? barragePairs(P).map(({ h, l }) => ({ h: strength[h], l: strength[l] })) : [];
+  const barrages: MatchView[] = pairs.map(({ h, l }) => {
+    const m: MatchView = {
+      id: `bg:${h}-${l}`,
+      phase: 'barrage',
+      label: `Barrage ${POOL_NAMES[h]}${cut + 1} – ${POOL_NAMES[l]}${cut + 2}`,
+      order: 0,
+      bestOf: fmt(1),
+      a: at(h, cut + 1),
+      b: at(l, cut + 2),
+      status: 'pending',
+      deps: [...pools[h].matches, ...pools[l].matches].map((x) => x.id),
+    };
+    settle(ctx, m);
+    return m;
+  });
+  const swaps = data.bracketSwaps ?? [];
+  const plans = tierPlans(lay);
+  const nodeBestOf = (depth: number) => fmt(nodeStage(barrage, depth));
+  const poolBestOf = (depth: number, size: number) => fmt(groupStage(barrage, depth, size));
+  const rankSlots = (from: number, to: number): Slot[] => {
+    const out: Slot[] = [];
+    for (let rank = from; rank <= to; rank++) for (const pool of strength) if (rank <= sizes[pool]) out.push({ kind: 'player', id: at(pool, rank), pools: [pool], cls: `r${rank}` });
+    return out;
+  };
+  const seedsOf = (slots: Slot[], plan: BracketPlan, side: 'winner' | 'loser') =>
+    applySwaps(
+      avoidSamePools(slots, plan.firstPairs, (x) => x.pools, (x) => x.cls).map((x) => (x.kind === 'player' ? x.id : (barrages[x.k][side] ?? undefined))),
+      swaps,
+    );
+  const barrageSlots = pairs.map((p, k) => ({ kind: 'barrage', k, pools: [p.h, p.l], cls: 'b' }) as Slot);
+
+  // ---- partie haute : qualifiés (rang par rang, de la poule la plus forte à la plus faible), puis gagnants de barrage
+  let upper: MatchView[] = [];
+  let upperSeeds: (PlayerId | undefined)[] = [];
+  let upperStandings: Standing[] | null = null;
+  if (plans.upper) {
+    upperSeeds = seedsOf([...rankSlots(1, upperRanks), ...barrageSlots], plans.upper, 'winner');
+    const up = computeBracket(ctx, plans.upper, upperSeeds, { prefix: 'br', tier: 'upper', offset: 0, nodeBestOf, poolBestOf });
+    upper = up.matches;
+    if (upperSeeds.every((x) => x !== undefined)) upperStandings = bracketStandings(plans.upper, up.matches, up.resolveSrc, 0);
+  } else if (lay.upperSize === 1) {
+    upperSeeds = rankSlots(1, upperRanks).map((x) => (x.kind === 'player' ? x.id : undefined));
+    if (upperSeeds[0]) upperStandings = [{ playerId: upperSeeds[0], place: 1, placeTo: 1 }];
+  }
+
+  // ---- partie basse : perdants de barrage, puis les autres rangs
+  const N = lay.upperSize;
+  let lower: MatchView[] = [];
+  let lowerPool: PoolView | null = null;
+  let lowerSeeds: (PlayerId | undefined)[] = [];
+  let lowerStandings: Standing[] | null = lay.lowerSize === 0 ? [] : null;
+  const lowerSlots = [...barrageSlots, ...rankSlots(barrage ? cut + 3 : cut + 1, Math.max(...sizes))];
+  if (lowerMode === 'pool') {
+    lowerSeeds = lowerSlots.map((x) => (x.kind === 'player' ? x.id : (barrages[x.k].loser ?? undefined)));
+    lowerPool = computePool(ctx, {
+      index: P,
+      name: 'inférieure',
+      label: 'Poule inférieure',
+      slots: lowerSeeds,
+      phase: 'lower_pool',
+      matchId: (a, b) => (a < b ? `lp:${a}|${b}` : `lp:${b}|${a}`),
+      tier: 'lower',
+      bestOf: poolBestOf(1, lay.lowerSize),
+    });
+    if (lowerPool.resolved) lowerStandings = lowerPool.rows.map((r, i) => ({ playerId: r.id, place: N + i + 1, placeTo: N + i + 1 }));
+    lowerSeeds = [];
+  } else if (plans.lower) {
+    lowerSeeds = seedsOf(lowerSlots, plans.lower, 'loser');
+    const lw = computeBracket(ctx, plans.lower, lowerSeeds, { prefix: 'lr', tier: 'lower', offset: N, nodeBestOf, poolBestOf });
+    lower = lw.matches;
+    if (lowerSeeds.every((x) => x !== undefined)) lowerStandings = bracketStandings(plans.lower, lw.matches, lw.resolveSrc, N);
+  } else if (lay.lowerSize === 1) {
+    const only = lowerSlots[0];
+    const id = only ? (only.kind === 'player' ? only.id : (barrages[only.k].loser ?? undefined)) : undefined;
+    if (id) lowerStandings = [{ playerId: id, place: N + 1, placeTo: N + 1 }];
+  }
+  const standings = upperStandings && lowerStandings ? [...upperStandings, ...lowerStandings] : null;
+  return { barrages, upper, lower, lowerPool, standings, structure, roles, seeds: { upper: upperSeeds, lower: lowerSeeds } };
+}
+
 /** Applique les échanges manuels de places (les deux joueurs doivent être placés dans ce tableau). */
 function applySwaps(seeds: (PlayerId | undefined)[], swaps: [PlayerId, PlayerId][]): (PlayerId | undefined)[] {
   const out = [...seeds];
@@ -573,8 +720,8 @@ export function computeView(data: TournamentData): TournamentView {
     if (pools.every((p) => p.resolved)) {
       standings = crossPoolOrder(pools, ctx.seedIndex).order.map((playerId, i) => ({ playerId, place: i + 1, placeTo: i + 1 }));
     }
-  } else if (isBarrageScheme(data.config)) {
-    const r = computeBarrageScheme(ctx, pools);
+  } else if (isBarrageScheme(data.config) || isFormulaScheme(data.config)) {
+    const r = isFormulaScheme(data.config) ? computeFormulaScheme(ctx, pools) : computeBarrageScheme(ctx, pools);
     ({ barrages, lower, lowerPool, standings, structure, roles } = r);
     bracket = r.upper;
     bracketSeeds = r.seeds;
@@ -618,7 +765,7 @@ export function computeView(data: TournamentData): TournamentView {
   for (const id of Object.keys(data.results)) {
     if (!known.has(id)) ctx.issues.push({ level: 'info', matchId: id, message: 'Un score saisi ne correspond plus à aucun match (tirage modifié) : il est ignoré.' });
   }
-  if (isBarrageScheme(data.config)) for (const w of poolShapeWarnings(data.pools)) ctx.issues.push({ level: 'warning', message: w });
+  if (isBarrageScheme(data.config) || (isFormulaScheme(data.config) && data.pools.length > 1)) for (const w of poolShapeWarnings(data.pools)) ctx.issues.push({ level: 'warning', message: w });
   const real = matches.filter((m) => m.status !== 'bye');
   const played = real.filter((m) => m.status === 'done' || m.status === 'walkover').length;
   return { pools, barrages, bracket, lower, lowerPool, classPools: ctx.classPools, bracketSeeds, structure, roles, matches, total: real.length, played, standings, complete: standings !== null, issues: ctx.issues };
@@ -720,7 +867,7 @@ export function swapPlayers(data: TournamentData, x: PlayerId, y: PlayerId): Tou
 }
 
 /** Taille minimale d'une poule après un déplacement manuel (2 barragistes + le 1er en « poules + tableau »). */
-export const minPoolSizeFor = (c: TournamentConfig) => (isBarrageScheme(c) ? POOL_MIN : 2);
+export const minPoolSizeFor = (c: TournamentConfig) => (isBarrageScheme(c) || (isFormulaScheme(c) && c.formula!.barrage) ? POOL_MIN : 2);
 
 /**
  * Déplace un joueur dans une autre poule (modification manuelle du tirage). Renvoie null si la

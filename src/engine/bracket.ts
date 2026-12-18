@@ -271,6 +271,90 @@ export function buildClassification(n: number, eligible: (seed: number) => boole
   return realMatchCount(byes) < realMatchCount(prelim) ? byes : prelim;
 }
 
+/**
+ * Tableau « par tours puis poules » : `rounds` tours où chaque groupe se coupe en deux (vainqueurs en haut,
+ * perdants en bas, la meilleure tête de série contre la moins bonne), puis chaque groupe restant joue une poule
+ * (ou un match s'il compte 2 joueurs). Tout le monde joue le même nombre de matchs :
+ * `rounds + (taille du groupe final − 1)`. Avec n = 2^rounds, c'est un tableau à classement intégral complet ;
+ * avec rounds = 0, une poule unique.
+ */
+export function buildSplit(n: number, rounds: number): BracketPlan {
+  const nodes: BNode[] = [];
+  const placements: Placement[] = [];
+  const firstPairs: [number, number][] = [];
+  const pools: PoolGroup[] = [];
+  const pure = 2 ** rounds === n;
+  const rec = (entries: Src[], lo: number, path: string, depth: number, main: boolean, left: number) => {
+    const m = entries.length;
+    if (m === 0) return;
+    if (m === 1) {
+      placements.push({ src: entries[0], lo, hi: lo });
+      return;
+    }
+    if (left <= 0 && m >= 3) {
+      const id = `${path}P`;
+      pools.push({ id, srcs: entries, lo, hi: lo + m - 1, depth });
+      entries.forEach((_, k) => placements.push({ src: { t: 'pool', g: id, rank: k + 1 }, lo: lo + k, hi: lo + k }));
+      return;
+    }
+    const half = Math.floor(m / 2);
+    const winners: Src[] = [];
+    const losers: Src[] = [];
+    for (let i = 0; i < half; i++) {
+      const a = entries[i];
+      const b = entries[m - 1 - i];
+      const id = `${path}.${i}`;
+      nodes.push({ id, a, b, kind: 'bracket', depth, lo, hi: lo + m - 1, size: m, main: main && pure });
+      if (a.t === 'seed' && b.t === 'seed') firstPairs.push([a.seed, b.seed]);
+      winners.push({ t: 'win', m: id });
+      losers.push({ t: 'lose', m: id });
+    }
+    rec(winners, lo, `${path}W`, depth + 1, main, left - 1);
+    rec(losers, lo + half, `${path}L`, depth + 1, false, left - 1);
+  };
+  rec(
+    Array.from({ length: n }, (_, i) => ({ t: 'seed', seed: i + 1 }) as Src),
+    1,
+    'S',
+    1,
+    true,
+    rounds,
+  );
+  return { n, nodes, placements, firstPairs, pools };
+}
+
+/** Plage [min, max] du nombre de matchs joués par un joueur du tableau, quels que soient sa tête de série et ses résultats. */
+export function matchesRange(plan: BracketPlan): [number, number] {
+  if (plan.n < 2) return [0, 0];
+  const isBye = staticByes(plan);
+  const key = (s: Src) => JSON.stringify(s);
+  const nodeOf = new Map<string, BNode>();
+  for (const x of plan.nodes) {
+    nodeOf.set(key(x.a), x);
+    nodeOf.set(key(x.b), x);
+  }
+  const poolOf = new Map<string, PoolGroup>();
+  for (const g of plan.pools) for (const s of g.srcs) poolOf.set(key(s), g);
+  let lo = Infinity;
+  let hi = 0;
+  const walk = (src: Src, count: number): void => {
+    const node = nodeOf.get(key(src));
+    if (node) {
+      const other = key(node.a) === key(src) ? node.b : node.a;
+      if (isBye(other)) return walk({ t: 'win', m: node.id }, count);
+      walk({ t: 'win', m: node.id }, count + 1);
+      walk({ t: 'lose', m: node.id }, count + 1);
+      return;
+    }
+    const pool = poolOf.get(key(src));
+    const total = pool ? count + pool.srcs.length - 1 : count;
+    lo = Math.min(lo, total);
+    hi = Math.max(hi, total);
+  };
+  for (let seed = 1; seed <= plan.n; seed++) walk({ t: 'seed', seed }, 0);
+  return [lo, hi];
+}
+
 /** Sources qui sont statiquement des exemptions (connues sans aucun résultat). */
 export function staticByes(plan: BracketPlan): (src: Src) => boolean {
   const byId = new Map(plan.nodes.map((n) => [n.id, n]));

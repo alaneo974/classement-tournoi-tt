@@ -120,15 +120,23 @@ export function buildQueue(view: TournamentView, tables: number, extra: QueueExt
   const idle = (extra.players ?? [])
     .filter((p) => !taken.has(p) && !inFriendly.has(p) && !(p in (extra.withdrawn ?? {})))
     .sort((x, y) => (lastActive.get(x) ?? 0) - (lastActive.get(y) ?? 0));
-  const met = new Set((extra.friendlies ?? []).map((f) => [f.a, f.b].sort().join('|')));
+  // jamais deux joueurs qui se sont déjà affrontés (match officiel ou amical) ou qui doivent encore se rencontrer :
+  // l'amical sert à changer d'adversaire
+  const pairKey = (x: PlayerId, y: PlayerId) => (x < y ? `${x}|${y}` : `${y}|${x}`);
+  const met = new Set((extra.friendlies ?? []).map((f) => pairKey(f.a, f.b)));
+  for (const m of view.matches) if (m.a && m.b && m.status !== 'bye') met.add(pairKey(m.a, m.b));
   const suggestions: FriendlySuggestion[] = [];
   const pool = [...idle];
   for (const table of spare) {
-    if (pool.length < 2) break;
-    const a = pool.shift()!;
-    let j = pool.findIndex((b) => !met.has([a, b].sort().join('|')));
-    if (j < 0) j = 0;
-    const [b] = pool.splice(j, 1);
+    let pair: [PlayerId, PlayerId] | null = null;
+    for (let i = 0; i < pool.length && !pair; i++) {
+      const j = pool.findIndex((b, k) => k > i && !met.has(pairKey(pool[i], b)));
+      if (j >= 0) pair = [pool[i], pool[j]];
+    }
+    if (!pair) break;
+    const [a, b] = pair;
+    pool.splice(pool.indexOf(a), 1);
+    pool.splice(pool.indexOf(b), 1);
     suggestions.push({ a, b, table });
   }
   return { live, toAnnounce, upcoming, waiting, done, freeTables, friendlies, suggestions };
