@@ -187,7 +187,7 @@ export function TournamentPage({ id }: { id: string }) {
     ...(locked ? [] : [{ id: 'matchs' as Tab, label: 'Matchs' }]),
     ...(hasPools ? [{ id: 'poules' as Tab, label: 'Poules' }] : []),
     ...(view.barrages.length ? [{ id: 'barrages' as Tab, label: 'Barrages' }] : []),
-    ...(hasBracket && (view.bracket.length || !view.structure) ? [{ id: 'tableau' as Tab, label: view.structure ? 'Tableaux' : 'Tableau' }] : []),
+    ...(hasBracket && (view.bracket.length || !view.structure) ? [{ id: 'tableau' as Tab, label: 'Tableau' }] : []),
     { id: 'classement', label: 'Classement' },
     { id: 'joueurs', label: 'Joueurs' },
   ];
