@@ -16,7 +16,7 @@ Application en ligne : <https://alaneo974.github.io/classement-tournoi-tt/>
 | --- | --- |
 | Club et groupes | Création du club, groupes ordonnés du plus fort au plus faible (Smash > Finals > Champions > Star Contender…), barème par groupe (les plages de points de deux groupes peuvent se chevaucher) |
 | Joueurs | Ajout, modification, suppression (archivage s'il a un historique), import CSV, plusieurs groupes par joueur, action « Changer de groupe » avec confirmation |
-| Tournois | 4 formats avec formule conseillée selon le nombre de joueurs, poules au meilleur des 3/5/7 manches, tableaux au vainqueur seul, nombre de tables, tirage serpentin ou aléatoire, modification manuelle des poules et des tableaux, matchs amicaux pour les joueurs en attente |
+| Tournois | 4 formats, **formule calculée selon le temps disponible** (nombre de matchs, barrages ou non, longueur des matchs de 1 à 5 sets gagnants), poules au meilleur des 3/5/7 manches, tableaux au vainqueur seul, nombre de tables, tirage serpentin ou aléatoire, modification manuelle des poules et des tableaux, matchs amicaux pour les joueurs en attente |
 | Conduite | File d'annonce « Table X : A vs B », saisie du score en un appui, détail des manches facultatif, annulation, forfaits/abandons, correction de score |
 | Classements | Général du club et par groupe, saisons (saison suivante avec les mêmes joueurs, report ou remise à zéro des points, réinitialisation), fiche joueur avec historique et courbe d'évolution |
 | Export | Impression / PDF des feuilles de poules, du tableau et des classements ; classement en image (WhatsApp) ; sauvegarde/restauration JSON |
@@ -74,10 +74,31 @@ Ouvrez l'application dans Chrome, puis menu ⋮ → **Installer l'application** 
 
 1. **Poules seules** : classement final par place en poule (tous les 1ers, puis les 2es…), les joueurs de même place étant départagés entre poules par leurs résultats (ratio de victoires, de manches, de points, puis tête de série).
 2. **Tableau seul à classement intégral** : chaque perdant continue dans un tableau de classement ; chaque joueur obtient une place unique.
-3. **Poules + tableau** (format par défaut) : poules, **barrages croisés**, puis **tableau supérieur** et **partie basse** à classement intégral (détails ci-dessous). Chaque joueur obtient une place unique de 1 à N.
+3. **Poules + tableau à formule calculée** (format par défaut) : poules, **barrages croisés** (option), puis **partie haute** et **partie basse** à classement intégral, calculés selon le temps disponible (détails ci-dessous). Chaque joueur obtient une place unique de 1 à N.
 4. **Élimination directe simple** (option du tableau seul) : pas de matchs de classement, les perdants d'un même tour sont ex æquo.
 
-> Les tournois « poules + tableau » créés avant cette règle (« n qualifiés par poule ») restent affichés et calculés avec l'ancienne règle.
+> Les tournois « poules + tableau » créés avant ces règles (« n qualifiés par poule », puis « 4 poules et barrages selon la taille de poule ») restent affichés et calculés avec leur règle d'origine.
+
+### Poules + tableau : formule calculée
+
+À la création, l'organisateur indique le **temps disponible**, coche ou non **« Avec barrages »**, règle le nombre de tables et la **durée moyenne d'un set** (4 min par défaut ; 3 à 5 min en amateur). Le programme essaie toutes les configurations et retient, dans cet ordre :
+
+1. le tournoi **tient dans le temps** ;
+2. **tout le monde joue le même nombre de matchs, à un près** : seuls les barragistes jouent un match de plus, les autres exactement le même nombre ;
+3. **au moins 4 matchs** par joueur ;
+4. des **matchs plus longs vers la fin** (si possible 3 sets gagnants au dernier tour) ;
+5. le plus de matchs **nouveaux** (les revanches de poule comptent moins), puis les matchs les plus longs.
+
+Configurations essayées :
+
+- **Poules** : 2 poules ou plus de 3 à 6 joueurs, ou une poule unique jusqu'à 8 joueurs.
+- **Sortie de poule** : sans barrage, les rangs 1 à k de chaque poule vont dans la **partie haute**, les autres dans la **partie basse** (ou tout le monde dans un même tableau) ; avec barrages, les rangs 1 à k sont qualifiés d'office et les rangs k+1 et k+2 jouent un **barrage croisé** entre poules (gagnant en haut, perdant en bas).
+- **Forme de chaque partie** : poule unique, tableau à classement intégral, ou **« d tours de tableau puis poules »** (chaque tour coupe le groupe en deux : vainqueurs en haut, perdants en bas ; les groupes restants jouent une poule). Avec 4 joueurs en haut et 4 en bas, par exemple, les deux parties ont la même forme, et chacun joue le même nombre de matchs.
+- **Longueur des matchs** par tour, croissante : 1 set, 2, 3, 4 ou 5 sets gagnants (poules au plus en 3 sets gagnants, 5 sets gagnants seulement au dernier tour). Exemple : poules et barrages en 1 set, tours 1 et 2 en 1 set, dernier tour en 3 sets gagnants.
+
+**Estimation de la durée** : un match dure en moyenne `sets joués × durée d'un set + 2 min` (annonce, échauffement), avec 1 ; 2,4 ; 3,8 ; 5,2 ; 6,6 sets joués en moyenne pour 1 à 5 sets gagnants entre joueurs de niveau proche. Les matchs d'un même tour se jouent en parallèle sur les tables ; 10 % de marge s'ajoutent. Un amateur met 3 à 5 min par set (un match professionnel en 3 sets gagnants dure plutôt 20 à 30 min).
+
+La page de création affiche la formule retenue (poules, barrages, parties haute et basse, matchs par joueur, longueur des matchs, durée estimée) et propose d'**autres formules** qui respectent les mêmes règles. Si rien ne tient dans le temps, l'application le signale et propose la formule la plus courte. Si un joueur est déclaré absent avant le début, la formule est recalculée.
 
 ### Répartition en poules
 
@@ -159,14 +180,14 @@ Option du tournoi « **Saisir les points des manches en poule** » : la saisie d
 
 L'application remplit toutes les tables libres en parallèle, n'appelle jamais un joueur déjà sur une table, évite qu'un joueur qui vient de finir rejoue aussitôt (s'il existe une alternative), fait passer les **barrages** en premier (ils débloquent les deux tableaux), puis les joueurs qui ont le plus de matchs restants, puis les tours des tableaux dans l'ordre. Un match est proposé **dès que ses deux joueurs sont libres**, même si d'autres matchs du tour précédent sont en cours.
 
-**Matchs amicaux** : quand une table reste libre, l'application propose des amicaux entre joueurs en attente (ceux qui attendent depuis le plus longtemps). Ils ne comptent pour rien et ne bloquent jamais un match officiel : si un joueur en amical est appelé, l'annonce l'indique et propose « Arrêter l'amical et lancer » (le vainqueur au score acquis est noté pour information).
+**Matchs amicaux** : quand une table reste libre, l'application propose des amicaux entre joueurs en attente (ceux qui attendent depuis le plus longtemps), **toujours entre deux joueurs qui ne se sont pas encore rencontrés** (ni en match officiel, ni en amical) et qui n'ont pas de match officiel à jouer ensemble : l'amical sert à changer d'adversaire. Ils ne comptent pour rien et ne bloquent jamais un match officiel : si un joueur en amical est appelé, l'annonce l'indique et propose « Arrêter l'amical et lancer » (le vainqueur au score acquis est noté pour information).
 
 ### Formule conseillée
 
 | Joueurs | Formule conseillée |
 |---|---|
-| 3 à 6 | poule unique (tout le monde se rencontre) |
-| 7 et plus | poules + tableau |
+| 2 | un match |
+| 3 et plus | poules + tableau à formule calculée (poule unique, poule puis matchs de classement, ou poules, barrages et tableaux, selon le temps) |
 
 Le tableau seul n'est conseillé que pour 8, 16 ou 32 joueurs : sinon l'application prévient si un joueur ne jouerait qu'un seul match (ex. 9 joueurs).
 
@@ -193,6 +214,7 @@ src/
 ├── engine/      Moteur de tournoi en TypeScript pur (aucune dépendance à l'interface)
 │   ├── pools.ts       règle du nombre de poules, répartition, serpentin, ordre des matchs, départage
 │   ├── barrages.ts    qualification selon la taille de poule, barrages croisés, structure haut / bas
+│   ├── formula.ts     formule calculée : temps disponible, égalité du nombre de matchs, longueur des matchs
 │   ├── bracket.ts     tableaux intégraux / élimination simple, tours préliminaires, exemptions
 │   ├── tournament.ts  état complet calculé à partir des résultats, forfaits, corrections
 │   ├── scheduler.ts   file d'annonce des matchs par table
@@ -215,7 +237,7 @@ Stack : TypeScript, React 19, Vite, vite-plugin-pwa (Workbox), Dexie (IndexedDB)
 npm test
 ```
 
-Les tests couvrent notamment : format poules + tableau pour **chaque N de 3 à 48 et un échantillon jusqu'à 96** (nombre de poules, qualifiés d'office, barrages sans duel intra-poule pour 2 à 16 poules, tailles des tableaux, places uniques de 1 à N, aucune exemption pour un gagnant de barrage), poules mixtes, nombre impair de poules forcé, poule et tableau inférieurs, forfaits en poule / barrage / tableau / poule inférieure, corrections avec recalcul, répartition en poules et serpentin, départage, structure des tableaux (places uniques de 1 à n, ex æquo cohérents), barrages et exemptions, **simulation de tournois complets de 3 à 32 joueurs pour chaque format** (chaque joueur obtient une place finale cohérente), forfaits en cours de tournoi, corrections de score, file d'annonce (tables, aucun joueur appelé deux fois), calcul des points et validation des plages, classements, import CSV, sauvegarde/restauration.
+Les tests couvrent notamment : **formule calculée** (simulation complète de 3 à 40 joueurs avec et sans barrages pour plusieurs durées : places 1 à N, nombre de matchs par joueur conforme à la formule, longueur des matchs croissante, recalcul si un joueur est absent), matchs amicaux entre joueurs qui ne se sont pas rencontrés, format poules + tableau pour **chaque N de 3 à 48 et un échantillon jusqu'à 96** (nombre de poules, qualifiés d'office, barrages sans duel intra-poule pour 2 à 16 poules, tailles des tableaux, places uniques de 1 à N, aucune exemption pour un gagnant de barrage), poules mixtes, nombre impair de poules forcé, poule et tableau inférieurs, forfaits en poule / barrage / tableau / poule inférieure, corrections avec recalcul, répartition en poules et serpentin, départage, structure des tableaux (places uniques de 1 à n, ex æquo cohérents), barrages et exemptions, **simulation de tournois complets de 3 à 32 joueurs pour chaque format** (chaque joueur obtient une place finale cohérente), forfaits en cours de tournoi, corrections de score, file d'annonce (tables, aucun joueur appelé deux fois), calcul des points et validation des plages, classements, import CSV, sauvegarde/restauration.
 
 ## Intégration continue et déploiement
 
