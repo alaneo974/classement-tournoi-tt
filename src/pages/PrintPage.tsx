@@ -55,7 +55,7 @@ function PoolSheet({ pool, view, name, bestOf, title, data }: { pool: PoolView; 
   return (
     <section className="mb-8 break-inside-avoid">
       <h2 className="mb-2 text-xl font-bold">
-        {title ?? `Poule ${pool.name}`} <span className="text-sm font-normal">({formatLabel(bestOf as 1 | 3 | 5 | 7 | 9)})</span>
+        {title ?? `Poule ${pool.name}`} <span className="text-sm font-normal">({formatLabel(bestOf as 1 | 3 | 5 | 7)})</span>
       </h2>
       {view.structure && phase === 'pool' && view.pools.length > 1 && <p className="mb-2 text-xs">{qualifNote(players.length, data)}</p>}
       <table className="w-full border-collapse text-sm">

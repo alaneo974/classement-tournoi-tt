@@ -3,8 +3,8 @@ import type { Structure } from './barrages';
 import type { Formula, PlanConstraints } from './formula';
 
 export type PlayerId = string;
-/** Nombre de manches maximal : 1 (un set), 3 (2 sets gagnants), 5, 7, 9 (5 sets gagnants). */
-export type BestOf = 1 | 3 | 5 | 7 | 9;
+/** Nombre de manches maximal : 1 (un set), 3 (2 sets gagnants), 5 (3 sets gagnants), 7 (4 sets gagnants). */
+export type BestOf = 1 | 3 | 5 | 7;
 
 /**
  * - pools : poules seules

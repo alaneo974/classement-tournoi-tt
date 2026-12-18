@@ -16,7 +16,7 @@ Application en ligne : <https://alaneo974.github.io/classement-tournoi-tt/>
 | --- | --- |
 | Club et groupes | Création du club, groupes ordonnés du plus fort au plus faible (Smash > Finals > Champions > Star Contender…), barème par groupe (les plages de points de deux groupes peuvent se chevaucher) |
 | Joueurs | Ajout, modification, suppression (archivage s'il a un historique), import CSV, plusieurs groupes par joueur, action « Changer de groupe » avec confirmation |
-| Tournois | 4 formats, **formule calculée selon le temps disponible** (nombre de matchs, barrages ou non, longueur des matchs de 1 à 5 sets gagnants), poules au meilleur des 3/5/7 manches, tableaux au vainqueur seul, nombre de tables, tirage serpentin ou aléatoire, modification manuelle des poules et des tableaux, matchs amicaux pour les joueurs en attente |
+| Tournois | 4 formats, **formule calculée selon le temps disponible** (nombre de matchs, barrages ou non, longueur des matchs de 1 set à 4 sets gagnants), poules au meilleur des 3/5/7 manches, tableaux au vainqueur seul, nombre de tables, tirage serpentin ou aléatoire, modification manuelle des poules et des tableaux, matchs amicaux pour les joueurs en attente |
 | Conduite | File d'annonce « Table X : A vs B », saisie du score en un appui, détail des manches facultatif, annulation, forfaits/abandons, correction de score |
 | Classements | Général du club et par groupe, saisons (saison suivante avec les mêmes joueurs, report ou remise à zéro des points, réinitialisation), fiche joueur avec historique et courbe d'évolution |
 | Export | Impression / PDF des feuilles de poules, du tableau et des classements ; classement en image (WhatsApp) ; sauvegarde/restauration JSON |
@@ -81,7 +81,7 @@ Ouvrez l'application dans Chrome, puis menu ⋮ → **Installer l'application** 
 
 ### Poules + tableau : formule calculée
 
-À la création, l'organisateur indique le **temps disponible**, coche ou non **« Avec barrages »**, règle le nombre de tables et la **durée moyenne d'un set** (4 min par défaut ; 3 à 5 min en amateur). Le programme essaie toutes les configurations et retient, dans cet ordre :
+À la création, l'organisateur indique le **temps disponible**, coche ou non **« Avec barrages »**, et règle le nombre de tables. On compte **4 min par set** (niveau amateur). Le programme essaie toutes les configurations et retient, dans cet ordre :
 
 1. le tournoi **tient dans le temps** ;
 2. **tout le monde joue le même nombre de matchs, à un près** : seuls les barragistes jouent un match de plus, les autres exactement le même nombre ;
@@ -94,9 +94,9 @@ Configurations essayées :
 - **Poules** : 2 poules ou plus de 3 à 6 joueurs, ou une poule unique jusqu'à 8 joueurs.
 - **Sortie de poule** : sans barrage, les rangs 1 à k de chaque poule vont dans la **partie haute**, les autres dans la **partie basse** (ou tout le monde dans un même tableau) ; avec barrages, les rangs 1 à k sont qualifiés d'office et les rangs k+1 et k+2 jouent un **barrage croisé** entre poules (gagnant en haut, perdant en bas).
 - **Forme de chaque partie** : poule unique, tableau à classement intégral, ou **« d tours de tableau puis poules »** (chaque tour coupe le groupe en deux : vainqueurs en haut, perdants en bas ; les groupes restants jouent une poule). Avec 4 joueurs en haut et 4 en bas, par exemple, les deux parties ont la même forme, et chacun joue le même nombre de matchs.
-- **Longueur des matchs** par tour, croissante : 1 set, 2, 3, 4 ou 5 sets gagnants (poules au plus en 3 sets gagnants, 5 sets gagnants seulement au dernier tour). Exemple : poules et barrages en 1 set, tours 1 et 2 en 1 set, dernier tour en 3 sets gagnants.
+- **Longueur des matchs** par tour, croissante : 1 set, 2, 3 ou 4 sets gagnants au maximum (poules au plus en 3 sets gagnants, 4 sets gagnants seulement au dernier tour). Exemple : poules et barrages en 1 set, tours 1 et 2 en 1 set, dernier tour en 3 sets gagnants.
 
-**Estimation de la durée** : un match dure en moyenne `sets joués × durée d'un set + 2 min` (annonce, échauffement), avec 1 ; 2,4 ; 3,8 ; 5,2 ; 6,6 sets joués en moyenne pour 1 à 5 sets gagnants entre joueurs de niveau proche. Les matchs d'un même tour se jouent en parallèle sur les tables ; 10 % de marge s'ajoutent. Un amateur met 3 à 5 min par set (un match professionnel en 3 sets gagnants dure plutôt 20 à 30 min).
+**Estimation de la durée** : un match dure en moyenne `sets joués × 4 min + 2 min` (annonce, échauffement), avec 1 ; 2,4 ; 3,8 ; 5,2 sets joués en moyenne pour 1 à 4 sets gagnants entre joueurs de niveau proche. Les matchs d'un même tour se jouent en parallèle sur les tables ; 10 % de marge s'ajoutent.
 
 La page de création affiche la formule retenue (poules, barrages, parties haute et basse, matchs par joueur, longueur des matchs, durée estimée) et propose d'**autres formules** qui respectent les mêmes règles. Si rien ne tient dans le temps, l'application le signale et propose la formule la plus courte. Si un joueur est déclaré absent avant le début, la formule est recalculée.
 

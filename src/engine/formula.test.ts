@@ -7,7 +7,7 @@ import { computeView, createTournament, DEFAULT_CONFIG, formulaConfig, removeEnt
 import { mulberry32 } from './rng';
 import type { TournamentData } from './types';
 
-const constraints = (minutes: number, barrage: boolean): PlanConstraints => ({ minutes, barrage, setMinutes: 4 });
+const constraints = (minutes: number, barrage: boolean): PlanConstraints => ({ minutes, barrage });
 
 /** Matchs joués par joueur (hors matchs de départage d'une égalité). */
 function playedPerPlayer(data: TournamentData): Map<string, number> {
@@ -50,6 +50,14 @@ describe('formule calculée', () => {
     expect(long.duration).toBeGreaterThan(short.duration);
     expect(short.duration).toBeLessThanOrEqual(90);
     expect(long.duration).toBeLessThanOrEqual(240);
+  });
+
+  it('jamais plus de 4 sets gagnants, et seulement au dernier tour', () => {
+    for (const n of [4, 8, 16, 24]) {
+      const f = planFormula(n, 8, constraints(480, true))!.best.formula;
+      expect(Math.max(...f.formats)).toBeLessThanOrEqual(7);
+      expect(f.formats.slice(0, -1).every((bo) => bo <= 5)).toBe(true);
+    }
   });
 
   it('texte des formats', () => {

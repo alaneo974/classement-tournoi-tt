@@ -8,7 +8,7 @@ import {
   bracketMinMatches,
   buildBracket,
   DEFAULT_CONFIG,
-  DEFAULT_SET_MINUTES,
+  SET_MINUTES,
   describeShape,
   durationText,
   formatsText,
@@ -60,14 +60,12 @@ const DURATIONS = Array.from({ length: 31 }, (_, i) => 30 + i * 15);
 function FormulaCard({
   option,
   minutes,
-  setMinutes,
   others,
   onPick,
   barrageIgnored,
 }: {
   option: PlanOption;
   minutes: number;
-  setMinutes: number;
   others: PlanOption[];
   onPick: (o: PlanOption) => void;
   barrageIgnored: boolean;
@@ -107,7 +105,7 @@ function FormulaCard({
         {option.matchesMin < MIN_MATCHES && <Alert tone="amber">Dans ce temps, impossible de faire jouer {MIN_MATCHES} matchs à chacun.</Alert>}
         {option.matchesMax - option.matchesMin > 1 && <Alert tone="amber">Le nombre de matchs varie de plus d’un match entre joueurs : aucune formule équilibrée ne tient dans ce temps.</Alert>}
         <p className="text-xs text-slate-500">
-          Estimation : {setMinutes} min environ par set, 2 min par match pour l’annonce et l’échauffement, 10 % de marge. Les matchs s’allongent vers la fin du
+          Estimation : {SET_MINUTES} min par set, 2 min par match pour l’annonce et l’échauffement, 10 % de marge. Les matchs s’allongent vers la fin du
           tournoi.
         </p>
         {others.length > 0 && (
@@ -157,9 +155,8 @@ export function NewTournamentPage() {
   const [busy, setBusy] = useState(false);
   const [minutes, setMinutes] = useState(120);
   const [barrage, setBarrage] = useState(true);
-  const [setMinutesValue, setSetMinutes] = useState(DEFAULT_SET_MINUTES);
   const [picked, setPicked] = useState<string | null>(null);
-  const planInput: PlanConstraints = useMemo(() => ({ minutes, barrage, setMinutes: setMinutesValue }), [minutes, barrage, setMinutesValue]);
+  const planInput: PlanConstraints = useMemo(() => ({ minutes, barrage }), [minutes, barrage]);
   const plan = useMemo(() => (choice === 'pools_bracket' && selected.size >= 3 ? planFormula(selected.size, cfg.tables, planInput) : null), [choice, selected.size, cfg.tables, planInput]);
   const option = plan ? (plan.options.find((o) => optionSig(o) === picked) ?? plan.best) : null;
 
@@ -366,16 +363,6 @@ export function NewTournamentPage() {
                     setPicked(null);
                   }}
                 />
-                <Field label="Durée moyenne d’un set" hint="Niveau amateur : 3 à 5 minutes par set.">
-                  <Segmented<number>
-                    value={setMinutesValue}
-                    onChange={(v) => {
-                      setSetMinutes(v);
-                      setPicked(null);
-                    }}
-                    options={[3, 4, 5, 6].map((v) => ({ value: v, label: `${v} min` }))}
-                  />
-                </Field>
               </>
             )}
             {(withPools || fmt.integral) && !auto && (
@@ -447,7 +434,7 @@ export function NewTournamentPage() {
           </div>
         </Card>
 
-        {auto && option && n >= 3 && <FormulaCard option={option} minutes={minutes} setMinutes={setMinutesValue} others={plan!.options.filter((o) => o !== option).slice(0, 5)} onPick={(o) => setPicked(optionSig(o))} barrageIgnored={plan!.barrageIgnored} />}
+        {auto && option && n >= 3 && <FormulaCard option={option} minutes={minutes} others={plan!.options.filter((o) => o !== option).slice(0, 5)} onPick={(o) => setPicked(optionSig(o))} barrageIgnored={plan!.barrageIgnored} />}
 
         {n >= minPlayers && !auto && (
           <Alert tone="blue">

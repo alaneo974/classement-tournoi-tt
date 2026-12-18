@@ -42,19 +42,19 @@ export interface PlanConstraints {
   /** temps disponible pour tout le tournoi (minutes) */
   minutes: number;
   barrage: boolean;
-  /** durée moyenne d'un set (minutes) */
-  setMinutes: number;
 }
 
-export const LEVELS: BestOf[] = [1, 3, 5, 7, 9];
+/** longueurs proposées : 1 set, puis 2, 3 et au plus 4 sets gagnants */
+export const LEVELS: BestOf[] = [1, 3, 5, 7];
 export const MIN_MATCHES = 4;
 /** nombre moyen de sets joués selon la longueur du match (joueurs de niveau proche) */
-export const EXPECTED_SETS: Record<BestOf, number> = { 1: 1, 3: 2.4, 5: 3.8, 7: 5.2, 9: 6.6 };
+export const EXPECTED_SETS: Record<BestOf, number> = { 1: 1, 3: 2.4, 5: 3.8, 7: 5.2 };
 /** temps fixe par match : annonce, arrivée à la table, échauffement (minutes) */
 export const MATCH_OVERHEAD = 2;
-export const DEFAULT_SET_MINUTES = 4;
+/** durée d'un set (minutes), niveau amateur */
+export const SET_MINUTES = 4;
 
-export const matchMinutes = (bo: BestOf, setMinutes = DEFAULT_SET_MINUTES) => EXPECTED_SETS[bo] * setMinutes + MATCH_OVERHEAD;
+export const matchMinutes = (bo: BestOf) => EXPECTED_SETS[bo] * SET_MINUTES + MATCH_OVERHEAD;
 
 /** « 1 set », « 2 sets gagnants »… */
 export const formatLabel = (bo: BestOf) => (bo === 1 ? '1 set' : `${(bo + 1) / 2} sets gagnants`);
@@ -204,11 +204,11 @@ function groupSlots(slots: Slot[]): Slot[][] {
   return [...bySlot.values()];
 }
 
-function duration(groups: Slot[][], formats: BestOf[], tables: number, setMinutes: number): number {
+function duration(groups: Slot[][], formats: BestOf[], tables: number): number {
   let total = 0;
   for (const group of groups) {
-    const longest = Math.max(...group.map((s) => matchMinutes(formatAt(formats, s.stage), setMinutes)));
-    const sum = group.reduce((a, s) => a + s.matches * matchMinutes(formatAt(formats, s.stage), setMinutes), 0);
+    const longest = Math.max(...group.map((s) => matchMinutes(formatAt(formats, s.stage))));
+    const sum = group.reduce((a, s) => a + s.matches * matchMinutes(formatAt(formats, s.stage)), 0);
     total += Math.max(longest, sum / Math.max(1, tables));
   }
   return total * SLACK;
@@ -336,7 +336,7 @@ function skeletons(n: number, barrage: boolean): Skeleton[] {
   return out;
 }
 
-/** Profils de longueur de match : croissants, poules au plus en 3 sets gagnants, 5 sets gagnants seulement au dernier tour. */
+/** Profils de longueur de match : croissants, poules au plus en 3 sets gagnants, 4 sets gagnants seulement au dernier tour. */
 const profileCache = new Map<number, number[][]>();
 function profiles(stages: number): number[][] {
   const cached = profileCache.get(stages);
@@ -350,7 +350,7 @@ function profiles(stages: number): number[][] {
       return;
     }
     const from = i ? acc[i - 1] : 0;
-    const maxLevel = i === 0 ? 2 : i === stages - 1 ? 4 : 3;
+    const maxLevel = i === 0 || i < stages - 1 ? 2 : 3;
     for (let l = from; l <= maxLevel; l++) rec([...acc, l]);
   };
   rec([]);
@@ -380,11 +380,11 @@ function evaluate(sk: Skeleton, n: number, tables: number, c: PlanConstraints): 
   const groups = groupSlots(slots);
   // si même les matchs les plus courts ne tiennent pas, seul le profil le plus court compte
   const shortest = Array.from({ length: stages }, () => 0);
-  const tooLong = duration(groups, shortest.map((l) => LEVELS[l]), tables, c.setMinutes) > c.minutes;
+  const tooLong = duration(groups, shortest.map((l) => LEVELS[l]), tables) > c.minutes;
   let best: Scored | null = null;
   for (const prof of tooLong ? [shortest] : profiles(stages)) {
     const formats = prof.map((l) => LEVELS[l]);
-    const d = duration(groups, formats, tables, c.setMinutes);
+    const d = duration(groups, formats, tables);
     const fits = d <= c.minutes;
     const avgLevel = slots.reduce((a, s) => a + s.matches * prof[Math.min(s.stage, prof.length - 1)], 0) / Math.max(1, totalMatches);
     const last = prof[prof.length - 1];
