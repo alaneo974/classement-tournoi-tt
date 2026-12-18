@@ -336,7 +336,10 @@ function skeletons(n: number, barrage: boolean): Skeleton[] {
   return out;
 }
 
-/** Profils de longueur de match : croissants, poules au plus en 3 sets gagnants, 4 sets gagnants seulement au dernier tour. */
+/**
+ * Profils de longueur de match : croissants d'un cran au plus par tour, poules au plus en 3 sets gagnants,
+ * 4 sets gagnants seulement au dernier tour.
+ */
 const profileCache = new Map<number, number[][]>();
 function profiles(stages: number): number[][] {
   const cached = profileCache.get(stages);
@@ -350,7 +353,8 @@ function profiles(stages: number): number[][] {
       return;
     }
     const from = i ? acc[i - 1] : 0;
-    const maxLevel = i === 0 || i < stages - 1 ? 2 : 3;
+    // progression d'un cran au plus d'un tour à l'autre (1 set → 2 sets gagnants → 3 sets gagnants…)
+    const maxLevel = Math.min(i ? acc[i - 1] + 1 : 2, i === 0 || i < stages - 1 ? 2 : 3);
     for (let l = from; l <= maxLevel; l++) rec([...acc, l]);
   };
   rec([]);
