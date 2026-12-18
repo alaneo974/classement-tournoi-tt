@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { usePlayers } from '../../data/hooks';
 import { addEntrant, hasAnyResult, redraw, reinstate, removeEntrant, swapPlayers, withdraw } from '../../engine';
+import { tournamentGroupIds } from '../../domain/tournament';
 import { playerName } from '../../domain/types';
 import { confirmDialog, toast } from '../../ui/dialogs';
 import { Alert, Badge, Button, Card, Select } from '../../ui/kit';
@@ -12,10 +13,10 @@ export function PlayersTab() {
   const started = hasAnyResult(data) || Object.keys(data.live).length > 0;
   const [adding, setAdding] = useState('');
   const [swapFrom, setSwapFrom] = useState<string | null>(null);
-  const candidates = useMemo(
-    () => (allPlayers ?? []).filter((p) => !p.archived && p.groupIds.includes(rec.groupId) && !data.entrants.some((e) => e.id === p.id)),
-    [allPlayers, rec.groupId, data.entrants],
-  );
+  const candidates = useMemo(() => {
+    const gids = tournamentGroupIds(rec);
+    return (allPlayers ?? []).filter((p) => !p.archived && p.groupIds.some((g) => gids.includes(g)) && !data.entrants.some((e) => e.id === p.id));
+  }, [allPlayers, rec, data.entrants]);
   const bracketOnly = data.config.format === 'bracket';
   const order = bracketOnly ? data.bracketOrder : data.entrants.map((e) => e.id);
 
@@ -93,7 +94,7 @@ export function PlayersTab() {
             {candidates.length > 0 && (
               <div className="flex gap-2">
                 <Select value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="Joueur à ajouter">
-                  <option value="">Ajouter un joueur du groupe…</option>
+                  <option value="">Ajouter un joueur des groupes…</option>
                   {candidates.map((p) => (
                     <option key={p.id} value={p.id}>
                       {playerName(p)}

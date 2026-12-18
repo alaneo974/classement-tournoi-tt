@@ -1,5 +1,5 @@
 import type { Season } from './types';
-import type { TournamentRecord } from './tournament';
+import { tournamentGroupIds, type TournamentRecord } from './tournament';
 
 export interface RankingRow {
   playerId: string;
@@ -30,16 +30,25 @@ export function countsForSeason(t: TournamentRecord, seasons: Season[]): boolean
 /**
  * Classement par points cumulés sur la saison (général, ou d'un groupe).
  * Égalité de points = ex æquo, sans départage.
+ * Classement d'un groupe : les tournois de ce groupe ; si un tournoi réunit plusieurs groupes
+ * et que `members` (joueurs du groupe) est fourni, seuls ces joueurs y marquent des points pour ce groupe.
  */
-export function computeRanking(tournaments: TournamentRecord[], seasons: Season[], seasonId: string, opts: { groupId?: string; playerIds?: string[] } = {}): RankingRow[] {
+export function computeRanking(
+  tournaments: TournamentRecord[],
+  seasons: Season[],
+  seasonId: string,
+  opts: { groupId?: string; playerIds?: string[]; members?: string[] } = {},
+): RankingRow[] {
   const chain = new Set(seasonChain(seasons, seasonId));
   const pts = new Map<string, { points: number; tournaments: number }>();
   for (const id of opts.playerIds ?? []) pts.set(id, { points: 0, tournaments: 0 });
   for (const t of tournaments) {
     if (t.status !== 'finished' || !t.standings || !chain.has(t.seasonId) || !countsForSeason(t, seasons)) continue;
-    if (opts.groupId && t.groupId !== opts.groupId) continue;
+    if (opts.groupId && !tournamentGroupIds(t).includes(opts.groupId)) continue;
+    const shared = !!opts.groupId && !!opts.members && tournamentGroupIds(t).length > 1;
     for (const s of t.standings) {
       if (opts.playerIds && !opts.playerIds.includes(s.playerId)) continue;
+      if (shared && !opts.members!.includes(s.playerId)) continue;
       const cur = pts.get(s.playerId) ?? { points: 0, tournaments: 0 };
       cur.points += s.points;
       cur.tournaments += 1;
@@ -58,7 +67,9 @@ export interface HistoryPoint {
   tournamentId: string;
   date: string;
   name: string;
-  groupId: string;
+  groupIds: string[];
+  levelId: string;
+  coefficient: number;
   place: number;
   placeTo: number;
   points: number;
@@ -82,7 +93,7 @@ export function playerHistory(tournaments: TournamentRecord[], seasons: Season[]
     const upTo = done.slice(0, i + 1);
     const ranking = computeRanking(upTo, seasons, seasonId);
     const row = ranking.find((r) => r.playerId === playerId)!;
-    out.push({ tournamentId: t.id, date: t.date, name: t.name, groupId: t.groupId, place: s.place, placeTo: s.placeTo, points: s.points, total: row.points, rank: row.rank });
+    out.push({ tournamentId: t.id, date: t.date, name: t.name, groupIds: tournamentGroupIds(t), levelId: t.levelId, coefficient: t.coefficient ?? 1, place: s.place, placeTo: s.placeTo, points: s.points, total: row.points, rank: row.rank });
   }
   return out;
 }

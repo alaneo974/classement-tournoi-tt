@@ -1,6 +1,6 @@
 # Tournois TT – Classement du club
 
-PWA (application web installable) **en français** pour gérer les tournois de tennis de table d'un club et le classement de ses joueurs, sur le modèle du circuit WTT : chaque groupe correspond à un niveau de tournoi, et les points dépendent de la place finale.
+PWA (application web installable) **en français** pour gérer les tournois de tennis de table d'un club et le classement de ses joueurs, sur le modèle du circuit WTT : les groupes du club sont séparés des niveaux de tournoi (Smash, Champions…), et les points dépendent du niveau du tournoi et de la place finale.
 
 - **Pensée pour le téléphone**, utilisable d'une main en salle : gros boutons, mode sombre par défaut.
 - **100 % hors ligne** : les données restent sur l'appareil de l'administrateur (IndexedDB).
@@ -14,7 +14,8 @@ Application en ligne : <https://alaneo974.github.io/classement-tournoi-tt/>
 
 | Domaine | Ce que fait l'application |
 | --- | --- |
-| Club et groupes | Création du club, groupes ordonnés du plus fort au plus faible (Smash > Finals > Champions > Star Contender…), barème par groupe (les plages de points de deux groupes peuvent se chevaucher) |
+| Club et groupes | Création du club, groupes ordonnés du plus fort au plus faible : un nom et des joueurs (recherche ou création d'un joueur directement dans le groupe) |
+| Niveaux de tournoi | Les 5 niveaux WTT de base (Smash 2048 → 256, Champions 1024 → 128, Star Contender 512 → 64, Contender 256 → 32, Feeder 128 → 16 pts) et des niveaux personnalisés (nom, points max et min, dégressif WTT ou linéaire) |
 | Joueurs | Ajout, modification, suppression (archivage s'il a un historique), import CSV, plusieurs groupes par joueur, action « Changer de groupe » avec confirmation |
 | Tournois | 4 formats, **formule calculée selon le temps disponible** (nombre de matchs, barrages ou non, longueur des matchs de 1 set à 4 sets gagnants), poules au meilleur des 3/5/7 manches, tableaux au vainqueur seul, nombre de tables, tirage serpentin ou aléatoire, modification manuelle des poules et des tableaux, matchs amicaux pour les joueurs en attente |
 | Conduite | File d'annonce « Table X : A vs B », saisie du score en un appui, détail des manches facultatif, annulation, forfaits/abandons, correction de score |
@@ -45,9 +46,9 @@ Ouvrez l'application dans Chrome, puis menu ⋮ → **Installer l'application** 
 ## Premiers pas
 
 1. **Accueil** : créez le club (une saison est créée automatiquement).
-2. **Groupes** : « Créer les groupes types » ou créez vos groupes, ordonnez-les (▲▼) et réglez leur barème.
+2. **Groupes** : créez vos groupes, ordonnez-les (▲▼) et ajoutez-y vos joueurs (recherche ; un nom inconnu crée le joueur). **Niveaux** : les 5 niveaux WTT sont créés avec le club ; ajoutez au besoin des niveaux personnalisés.
 3. **Joueurs** : ajoutez-les un par un ou importez un CSV (`Nom;Prénom;Groupes;Licence`, plusieurs groupes séparés par `|`).
-4. **Tournois → + Tournoi** : choisissez le groupe, les participants (« Tout sélectionner »), le format et les réglages, puis « Créer et faire le tirage ».
+4. **Tournois → + Tournoi** : choisissez le ou les groupes, le niveau du tournoi et un coefficient (1 par défaut), les participants (« Tout sélectionner », ou la recherche : un joueur ajouté ou créé ainsi rejoint les groupes du tournoi), le format et les réglages, puis « Créer et faire le tirage ».
 5. Conduisez le tournoi depuis l'onglet **Matchs**, puis **Classement → Clôturer** pour attribuer les points.
 6. **Réglages** : sauvegardez régulièrement vos données, et publiez les classements pour les joueurs.
 
@@ -55,16 +56,15 @@ Ouvrez l'application dans Chrome, puis menu ⋮ → **Installer l'application** 
 
 ### Barème et points
 
-- Chaque groupe a un **coefficient** et une **plage de points** : le 1er reçoit `max × coef`, le dernier `min × coef`.
+- Chaque **niveau de tournoi** a une **plage de points** ; chaque tournoi a un **coefficient** (1 par défaut) : le 1er reçoit `max × coef`, le dernier `min × coef`.
 - Entre les deux, la répartition suit une courbe **dégressive façon WTT** (chaque fois que la place double, on garde environ 60 % de l'écart) ou **linéaire** (au choix).
-- **Chevauchement autorisé** : les plages de points de deux groupes consécutifs peuvent se chevaucher (le 1er d'un groupe plus faible peut gagner autant ou plus que le dernier du groupe supérieur). Seuls les barèmes incohérents (min > max, coefficient nul, valeurs négatives) sont signalés.
 - **Ex æquo** (élimination directe simple : perdants d'un même tour) : tous reçoivent la **moyenne arrondie** des points des places couvertes (ex. perdants de quarts = moyenne des places 5 à 8).
 - Un joueur **forfait avant d'avoir joué le moindre match** ne reçoit aucun point.
 - Les points sont figés à la **clôture** du tournoi ; un tournoi peut être rouvert pour correction.
 
 ### Classements et saisons
 
-- Les points s'additionnent sur la saison. **Classement général** = tous les groupes cumulés ; **classement par groupe** = tournois de ce groupe.
+- Les points s'additionnent sur la saison. **Classement général** = tous les groupes cumulés ; **classement par groupe** = tournois de ce groupe (pour un tournoi de plusieurs groupes, seuls les joueurs du groupe y comptent).
 - **Égalité de points = ex æquo**, sans départage (rangs 1, 2, 2, 4…).
 - **Saison suivante** (bouton en bas de la page Saisons) : la précédente est archivée et reste consultable ; joueurs et groupes sont conservés ; option « Remettre les points à zéro » (sinon les points sont reportés).
 - **Remettre les points à zéro** (saison en cours) : tout le monde repart de 0 ; les tournois déjà joués restent consultables mais ne comptent plus.
@@ -115,7 +115,7 @@ La page de création affiche la formule retenue (poules, barrages, parties haute
 - Poules **équilibrées** (écart ≤ 1, tailles mixtes 3/4, 4/5 ou 5/6 acceptées). Les **plus grandes poules sont les dernières** dans l'ordre des têtes de série : les meilleures têtes de série jouent un peu moins de matchs. Exemple : 18 joueurs → 4 + 4 + 5 + 5.
 - Le nombre de poules peut être **forcé** à la création (tailles de 3 à 6), y compris un nombre impair.
 - **Poules seules** : poules de 3 à 6 en préférant 3-4 joueurs, puis le moins de poules possible.
-- **Tirage en serpentin** selon le classement du groupe (par défaut quand un classement existe), sinon aléatoire (ou sur option). Modification manuelle : **échange** de deux joueurs ou **déplacement** d'un joueur dans une autre poule ; une composition hors règle (taille hors 3-6, écart de plus de 1) est acceptée avec un avertissement.
+- **Tirage en serpentin** selon le classement général de la saison (par défaut quand un classement existe), sinon aléatoire (ou sur option). Modification manuelle : **échange** de deux joueurs ou **déplacement** d'un joueur dans une autre poule ; une composition hors règle (taille hors 3-6, écart de plus de 1) est acceptée avec un avertissement.
 
 ### Poules + tableau : qualification et barrages
 
@@ -203,7 +203,7 @@ L'administration fonctionne sans Internet. Pour partager les classements :
 2. Dans l'application : **Réglages → Publication**, collez le jeton (il reste sur l'appareil), puis **Publier**.
 3. Partagez le **lien** ou le **QR code** affiché. Republiez après chaque tournoi (le lien ne change pas).
 
-L'instantané publié (Gist GitHub secret, non listé) contient le nom du club, les groupes, les noms des joueurs, les tournois et leurs résultats — **sans numéro de licence**. Les joueurs le consultent en lecture seule, sans compte ; la dernière version consultée reste disponible hors ligne.
+L'instantané publié (Gist GitHub secret, non listé) contient le nom du club, les groupes, les niveaux, les noms des joueurs, les tournois et leurs résultats — **sans numéro de licence**. Les joueurs le consultent en lecture seule, sans compte ; la dernière version consultée reste disponible hors ligne.
 
 Variante sans GitHub : un instantané JSON hébergé n'importe où en HTTPS peut être lu via `…/#/public?url=https://…`. La publication est isolée derrière l'interface `PublishProvider` (`src/publish/`), facile à remplacer (Supabase, etc.).
 
@@ -223,7 +223,7 @@ src/
 ├── domain/      Types métier, classements, import CSV, instantané public
 ├── data/        Stockage IndexedDB (Dexie), sauvegarde/restauration
 ├── publish/     Publication (interface + GitHub Gist)
-├── pages/       Écrans (accueil, groupes, joueurs, tournois, classements, réglages, vue publique, impression)
+├── pages/       Écrans (accueil, groupes, niveaux, joueurs, tournois, classements, réglages, vue publique, impression)
 └── ui/          Composants d'interface
 ```
 

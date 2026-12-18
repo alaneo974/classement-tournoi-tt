@@ -1,14 +1,15 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useMemo, useState } from 'react';
 import { db } from '../../data/db';
-import { useGroups } from '../../data/hooks';
-import { deleteTournament, renameTournament, saveTournamentData } from '../../data/tournaments';
+import { useGroups, useLevels } from '../../data/hooks';
+import { deleteTournament, renameTournament, saveTournamentData, updateTournamentScale } from '../../data/tournaments';
+import { tournamentLabel, tournamentScale } from '../../domain/tournament';
 import { computeView, formatsText, isFormulaScheme, type MatchView, type PlayerId, type TournamentData } from '../../engine';
 import { href, navigate } from '../../lib/router';
 import { rankingImage, shareOrDownload } from '../../lib/shareImage';
 import { placeLabel } from './StandingsTab';
 import { confirmDialog, toast } from '../../ui/dialogs';
-import { Button, Checkbox, Empty, Field, Input, Modal, PageHeader } from '../../ui/kit';
+import { Button, Checkbox, Empty, Field, Input, Modal, PageHeader, Select } from '../../ui/kit';
 import { BarragesTab } from './BarragesTab';
 import { BracketTab } from './BracketTab';
 import { PlayersTab } from './PlayersTab';
@@ -26,6 +27,11 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [date, setDate] = useState(ctx.rec.date);
   const [tables, setTables] = useState(ctx.data.config.tables);
   const [poolDetail, setPoolDetail] = useState(!!ctx.data.config.poolSetDetail);
+  const levels = useLevels() ?? [];
+  const [levelId, setLevelId] = useState(ctx.rec.levelId);
+  const [coefText, setCoefText] = useState(String(ctx.rec.coefficient ?? 1));
+  const coefficient = Number(coefText.replace(',', '.'));
+  const coefOk = Number.isFinite(coefficient) && coefficient > 0;
   return (
     <Modal
       open
@@ -47,7 +53,9 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           <Button
             className="flex-1"
             onClick={async () => {
+              if (!ctx.locked && !coefOk) return toast('Coefficient invalide', 'error');
               await renameTournament(ctx.rec.id, name || ctx.rec.name, date);
+              if (!ctx.locked && (levelId !== ctx.rec.levelId || coefficient !== ctx.rec.coefficient)) await updateTournamentScale(ctx.rec.id, levelId, coefficient);
               if (tables !== ctx.data.config.tables || poolDetail !== !!ctx.data.config.poolSetDetail)
                 await ctx.update({ ...ctx.data, config: { ...ctx.data.config, tables, poolSetDetail: poolDetail } });
               onClose();
@@ -88,7 +96,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
               onClick={async () => {
                 const blob = await rankingImage({
                   title: ctx.rec.name,
-                  subtitle: `${ctx.group?.name ?? ''} · ${new Date(`${ctx.rec.date}T12:00:00`).toLocaleDateString('fr-FR')}`,
+                  subtitle: `${ctx.label} · ${new Date(`${ctx.rec.date}T12:00:00`).toLocaleDateString('fr-FR')}`,
                   rows: ctx.rec.standings!.map((r) => ({ rank: placeLabel(r.place, r.placeTo).replace(' ex æquo', '='), name: ctx.name(r.playerId), value: `+${r.points} pts` })),
                 });
                 const how = await shareOrDownload(blob, 'resultats.png', ctx.rec.name);
@@ -105,6 +113,22 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
         <Field label="Date">
           <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
+        {!ctx.locked && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Niveau">
+              <Select value={levelId} onChange={(e) => setLevelId(e.target.value)}>
+                {levels.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Coefficient" error={coefOk ? undefined : 'Invalide'}>
+              <Input type="number" inputMode="decimal" step="0.1" min={0.1} value={coefText} onChange={(e) => setCoefText(e.target.value)} />
+            </Field>
+          </div>
+        )}
         <Field label="Tables disponibles" hint="Modifiable à tout moment (table libérée ou ajoutée).">
           <div className="flex items-center gap-3">
             <Button variant="secondary" aria-label="Une table de moins" onClick={() => setTables(Math.max(1, tables - 1))}>
@@ -148,6 +172,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
 export function TournamentPage({ id }: { id: string }) {
   const rec = useLiveQuery(() => db.tournaments.get(id), [id], null);
   const groups = useGroups() ?? [];
+  const levels = useLevels() ?? [];
   const [tab, setTab] = useState<Tab | null>(null);
   const [scoreFor, setScoreFor] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
@@ -175,7 +200,12 @@ export function TournamentPage({ id }: { id: string }) {
     rec,
     data,
     view,
-    group: groups.find((g) => g.id === rec.groupId),
+    level: levels.find((l) => l.id === rec.levelId),
+    scale: (() => {
+      const l = levels.find((x) => x.id === rec.levelId);
+      return l ? tournamentScale(rec, l) : undefined;
+    })(),
+    label: tournamentLabel(rec, groups, levels),
     locked,
     name,
     update,
@@ -212,7 +242,7 @@ export function TournamentPage({ id }: { id: string }) {
             {view.played}/{view.total} matchs
           </span>
           <span className="min-w-0 truncate text-right text-slate-500">
-            {ctx.group?.name} · {data.entrants.length} joueurs · {data.config.tables} tables
+            {ctx.label} · {data.entrants.length} joueurs · {data.config.tables} tables
           </span>
         </div>
         <div className="mt-1 h-3 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Avancement du tournoi">

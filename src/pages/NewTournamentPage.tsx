@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
-import { useClub, useGroups, usePlayers, useSeasons, useTournaments } from '../data/hooks';
+import { PlayerPicker } from '../components/PlayerPicker';
+import { useClub, useGroups, useLevels, usePlayers, useSeasons, useTournaments } from '../data/hooks';
+import { addPlayer, addPlayersToGroups, type NewPlayerName } from '../data/repo';
 import { createTournamentRecord } from '../data/tournaments';
 import { computeRanking } from '../domain/rankings';
 import { playerName, type Player, type Season } from '../domain/types';
+import { effectiveRange } from '../engine/points';
 import type { TournamentRecord } from '../domain/tournament';
 import {
   bracketMinMatches,
@@ -142,10 +145,17 @@ function FormulaCard({
 export function NewTournamentPage() {
   const club = useClub();
   const groups = useGroups() ?? [];
+  const levels = useLevels() ?? [];
   const players = usePlayers() ?? NONE_P;
   const seasons = useSeasons() ?? NONE_S;
   const tournaments = useTournaments() ?? NONE_T;
-  const [groupId, setGroupId] = useState('');
+  const [chosenGroups, setChosenGroups] = useState<string[] | null>(null);
+  const [levelId, setLevelId] = useState('');
+  const [coefText, setCoefText] = useState('1');
+  /** joueurs ajoutés par la recherche, hors des groupes choisis */
+  const [extras, setExtras] = useState<string[]>([]);
+  /** joueurs à créer à la création du tournoi */
+  const [newPlayers, setNewPlayers] = useState<NewPlayerName[]>([]);
   const [name, setName] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -160,27 +170,48 @@ export function NewTournamentPage() {
   const plan = useMemo(() => (choice === 'pools_bracket' && selected.size >= 3 ? planFormula(selected.size, cfg.tables, planInput) : null), [choice, selected.size, cfg.tables, planInput]);
   const option = plan ? (plan.options.find((o) => optionSig(o) === picked) ?? plan.best) : null;
 
-  const gid = groupId || groups[0]?.id || '';
-  const group = groups.find((g) => g.id === gid);
-  const groupPlayers = useMemo(
-    () => players.filter((p) => !p.archived && p.groupIds.includes(gid)).sort((a, b) => a.lastName.localeCompare(b.lastName, 'fr')),
-    [players, gid],
-  );
-  const ranking = useMemo(() => (club?.currentSeasonId ? computeRanking(tournaments, seasons, club.currentSeasonId, { groupId: gid }) : []), [tournaments, seasons, club, gid]);
+  const firstGroup = groups[0]?.id;
+  const gids = useMemo(() => chosenGroups ?? (firstGroup ? [firstGroup] : []), [chosenGroups, firstGroup]);
+  const level = levels.find((l) => l.id === levelId) ?? levels[0];
+  const coefficient = Number(coefText.replace(',', '.'));
+  const coefOk = Number.isFinite(coefficient) && coefficient > 0;
+  const poolOf = (ids: string[]) => players.filter((p) => !p.archived && p.groupIds.some((g) => ids.includes(g))).sort((a, b) => a.lastName.localeCompare(b.lastName, 'fr'));
+  const groupPlayers = useMemo(() => poolOf(gids), [players, gids]); // eslint-disable-line react-hooks/exhaustive-deps
+  const extraPlayers = extras.map((id) => players.find((p) => p.id === id)).filter((p): p is Player => !!p);
+  // classement général de la saison : sert au tirage en serpentin
+  const ranking = useMemo(() => (club?.currentSeasonId ? computeRanking(tournaments, seasons, club.currentSeasonId) : []), [tournaments, seasons, club]);
   const rating = (id: string) => ranking.find((r) => r.playerId === id)?.points ?? 0;
   const hasRanking = ranking.some((r) => r.points > 0);
   const mode = drawMode ?? (hasRanking ? 'snake' : 'random');
 
-  if (!club || groups.length === 0) {
+  if (!club || groups.length === 0 || levels.length === 0) {
     return (
       <>
         <PageHeader title="Nouveau tournoi" back="/tournois" />
-        <Alert>Créez d’abord au moins un groupe et des joueurs.</Alert>
+        <Alert>{groups.length === 0 ? 'Créez d’abord au moins un groupe et des joueurs.' : 'Créez d’abord au moins un niveau de tournoi (onglet Niveaux).'}</Alert>
       </>
     );
   }
 
-  const n = selected.size;
+  const n = selected.size + newPlayers.length;
+  const eff = level && coefOk ? effectiveRange({ ...level, coefficient }) : null;
+  const toggleGroup = (id: string, on: boolean) => {
+    const next = on ? [...gids, id] : gids.filter((g) => g !== id);
+    setChosenGroups(next);
+    // garde les joueurs ajoutés à la main ; retire ceux qui ne sont plus dans les groupes choisis
+    const keep = new Set([...poolOf(next).map((p) => p.id), ...extras]);
+    setSelected(new Set([...selected].filter((x) => keep.has(x))));
+  };
+  const pickPlayer = (id: string) => {
+    if (!groupPlayers.some((p) => p.id === id) && !extras.includes(id)) setExtras([...extras, id]);
+    setSelected(new Set([...selected, id]));
+  };
+  const dropExtra = (id: string) => {
+    setExtras(extras.filter((x) => x !== id));
+    const s = new Set(selected);
+    s.delete(id);
+    setSelected(s);
+  };
   const fmt = toConfig(choice);
   const auto = fmt.format === 'pools_bracket';
   const withPools = fmt.format !== 'bracket';
@@ -205,21 +236,29 @@ export function NewTournamentPage() {
   const minPlayers = withPools ? 3 : 2;
 
   const create = async () => {
-    if (!group || n < minPlayers) return;
+    if (!level || gids.length === 0 || n < minPlayers) return;
+    if (!coefOk) return toast('Coefficient invalide', 'error');
     setBusy(true);
     try {
       if (auto && !option) return;
+      // nouveaux joueurs : créés dans les groupes du tournoi ; joueurs ajoutés par la recherche : ajoutés à ces groupes
+      const created = await Promise.all(newPlayers.map((np) => addPlayer({ ...np, groupIds: gids })));
+      const added = extras.filter((id) => selected.has(id));
+      if (added.length) await addPlayersToGroups(added, gids);
+      const all = [...players, ...created];
       const config: TournamentConfig = auto
         ? formulaConfig({ ...cfg, drawMode: mode }, option!.formula, planInput)
         : { ...cfg, ...fmt, drawMode: mode, poolCount: withPools ? cfg.poolCount : undefined, scheme: undefined, formula: undefined, planInput: undefined };
-      const entrants = [...selected].map((id) => {
-        const p = players.find((x) => x.id === id)!;
+      const entrants = [...selected, ...created.map((p) => p.id)].map((id) => {
+        const p = all.find((x) => x.id === id)!;
         return { id, name: playerName(p), rating: rating(id) };
       });
       const id = await createTournamentRecord({
-        name: name.trim() || uniqueName(`${group.levelName || group.name} – ${new Date(`${date}T12:00:00`).toLocaleDateString('fr-FR')}`, tournaments.map((t) => t.name)),
+        name: name.trim() || uniqueName(`${level.name} – ${new Date(`${date}T12:00:00`).toLocaleDateString('fr-FR')}`, tournaments.map((t) => t.name)),
         date,
-        groupId: group.id,
+        groupIds: gids,
+        levelId: level.id,
+        coefficient,
         seasonId: club.currentSeasonId!,
         config,
         entrants,
@@ -237,62 +276,124 @@ export function NewTournamentPage() {
     <>
       <PageHeader title="Nouveau tournoi" back="/tournois" />
       <div className="space-y-4">
-        <Card title="1. Groupe et date">
+        <Card title="1. Groupes, niveau et date">
           <div className="space-y-3">
-            <Field label="Groupe (niveau et barème)">
-              <Select
-                value={gid}
-                onChange={(e) => {
-                  setGroupId(e.target.value);
-                  setSelected(new Set());
-                }}
-              >
+            <Field label="Groupe(s) du tournoi">
+              <div>
                 {groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name} {g.levelName ? `– ${g.levelName}` : ''}
+                  <Checkbox key={g.id} label={g.name} description={`${poolOf([g.id]).length} joueurs`} checked={gids.includes(g.id)} onChange={(v) => toggleGroup(g.id, v)} />
+                ))}
+              </div>
+            </Field>
+            <Field label="Niveau du tournoi" hint={level ? `${level.maxPoints} → ${level.minPoints} pts, ${level.curve === 'wtt' ? 'dégressif WTT' : 'dégressif linéaire'}` : undefined}>
+              <Select value={level?.id ?? ''} onChange={(e) => setLevelId(e.target.value)}>
+                {levels.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name} ({l.maxPoints} → {l.minPoints} pts)
                   </option>
                 ))}
               </Select>
+            </Field>
+            <Field label="Coefficient" hint={eff ? `Points attribués : ${eff.max} pour le vainqueur → ${eff.min} pour le dernier` : 'Nombre positif (1 = points du niveau)'} error={coefOk ? undefined : 'Coefficient invalide'}>
+              <Input type="number" inputMode="decimal" step="0.1" min={0.1} value={coefText} onChange={(e) => setCoefText(e.target.value)} />
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Date">
                 <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
               </Field>
               <Field label="Nom (facultatif)">
-                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={group?.levelName || 'Tournoi'} />
+                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={level?.name || 'Tournoi'} />
               </Field>
             </div>
           </div>
         </Card>
 
         <Card
-          title={`2. Participants (${n}/${groupPlayers.length})`}
+          title={`2. Participants (${n})`}
           actions={
-            <Button size="sm" variant="secondary" onClick={() => setSelected(n === groupPlayers.length ? new Set() : new Set(groupPlayers.map((p) => p.id)))}>
-              {n === groupPlayers.length && n > 0 ? 'Tout désélectionner' : 'Tout sélectionner'}
-            </Button>
+            groupPlayers.length > 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  const all = groupPlayers.every((p) => selected.has(p.id));
+                  const s = new Set(selected);
+                  for (const p of groupPlayers) {
+                    if (all) s.delete(p.id);
+                    else s.add(p.id);
+                  }
+                  setSelected(s);
+                }}
+              >
+                {groupPlayers.length > 0 && groupPlayers.every((p) => selected.has(p.id)) ? 'Tout désélectionner' : 'Tout sélectionner'}
+              </Button>
+            )
           }
         >
-          {groupPlayers.length === 0 ? (
-            <p className="text-sm text-slate-500">Aucun joueur dans ce groupe.</p>
-          ) : (
-            <div className="max-h-80 overflow-y-auto">
-              {groupPlayers.map((p) => (
-                <Checkbox
-                  key={p.id}
-                  label={`${p.lastName.toUpperCase()} ${p.firstName}`}
-                  description={hasRanking ? `${rating(p.id)} pts` : undefined}
-                  checked={selected.has(p.id)}
-                  onChange={(v) => {
-                    const s = new Set(selected);
-                    if (v) s.add(p.id);
-                    else s.delete(p.id);
-                    setSelected(s);
-                  }}
-                />
-              ))}
-            </div>
-          )}
+          <div className="space-y-3">
+            <PlayerPicker
+              players={players}
+              exclude={selected}
+              pending={newPlayers}
+              hint={(p) =>
+                groups
+                  .filter((g) => p.groupIds.includes(g.id))
+                  .map((g) => g.name)
+                  .join(', ') || 'aucun groupe'
+              }
+              onPick={pickPlayer}
+              onCreate={(np) => setNewPlayers([...newPlayers, np])}
+            />
+            {(extraPlayers.length > 0 || newPlayers.length > 0) && (
+              <p className="text-xs text-slate-500">Les joueurs ajoutés par la recherche rejoignent les groupes du tournoi à sa création.</p>
+            )}
+            {(extraPlayers.length > 0 || newPlayers.length > 0) && (
+              <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+                {newPlayers.map((np, i) => (
+                  <li key={`new-${i}`} className="flex min-h-12 items-center gap-2 px-3">
+                    <span className="min-w-0 flex-1 truncate">
+                      {np.lastName.toUpperCase()} {np.firstName}
+                    </span>
+                    <Badge tone="green">nouveau</Badge>
+                    <Button size="sm" variant="ghost" aria-label={`Retirer ${np.firstName} ${np.lastName}`} onClick={() => setNewPlayers(newPlayers.filter((_, k) => k !== i))}>
+                      ✕
+                    </Button>
+                  </li>
+                ))}
+                {extraPlayers.map((p) => (
+                  <li key={p.id} className="flex min-h-12 items-center gap-2 px-3">
+                    <span className="min-w-0 flex-1 truncate">
+                      {p.lastName.toUpperCase()} {p.firstName}
+                    </span>
+                    <Badge tone="blue">ajouté</Badge>
+                    <Button size="sm" variant="ghost" aria-label={`Retirer ${playerName(p)}`} onClick={() => dropExtra(p.id)}>
+                      ✕
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {groupPlayers.length === 0 ? (
+              <p className="text-sm text-slate-500">{gids.length === 0 ? 'Choisissez au moins un groupe.' : 'Aucun joueur dans ce(s) groupe(s) : ajoutez-en avec la recherche.'}</p>
+            ) : (
+              <div className="max-h-80 overflow-y-auto">
+                {groupPlayers.map((p) => (
+                  <Checkbox
+                    key={p.id}
+                    label={`${p.lastName.toUpperCase()} ${p.firstName}`}
+                    description={hasRanking ? `${rating(p.id)} pts` : undefined}
+                    checked={selected.has(p.id)}
+                    onChange={(v) => {
+                      const s = new Set(selected);
+                      if (v) s.add(p.id);
+                      else s.delete(p.id);
+                      setSelected(s);
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </Card>
 
         <Card title="3. Format">
@@ -389,7 +490,7 @@ export function NewTournamentPage() {
                 </Button>
               </div>
             </Field>
-            <Field label="Tirage" hint={hasRanking ? 'Serpentin selon le classement du groupe (modifiable ensuite).' : 'Pas encore de classement dans ce groupe : tirage aléatoire conseillé.'}>
+            <Field label="Tirage" hint={hasRanking ? 'Serpentin selon le classement général de la saison (modifiable ensuite).' : 'Pas encore de classement : tirage aléatoire conseillé.'}>
               <Segmented
                 value={mode}
                 onChange={(v) => setDrawMode(v)}
@@ -445,8 +546,8 @@ export function NewTournamentPage() {
           </Alert>
         )}
 
-        <Button size="lg" className="w-full" disabled={n < minPlayers || busy} onClick={create}>
-          {n < minPlayers ? `Sélectionnez au moins ${minPlayers} joueurs` : 'Créer et faire le tirage'}
+        <Button size="lg" className="w-full" disabled={n < minPlayers || busy || gids.length === 0 || !coefOk} onClick={create}>
+          {gids.length === 0 ? 'Choisissez au moins un groupe' : n < minPlayers ? `Sélectionnez au moins ${minPlayers} joueurs` : 'Créer et faire le tirage'}
         </Button>
       </div>
     </>

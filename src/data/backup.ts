@@ -1,9 +1,11 @@
-import type { Club, Group, Player, Season } from '../domain/types';
+import type { Club, Group, Player, Season, TournamentLevel } from '../domain/types';
+import { migrateLegacy, type LegacyGroup } from '../domain/migration';
 import type { TournamentRecord } from '../domain/tournament';
 import { db, getClub } from './db';
 
 export const BACKUP_APP = 'tournois-tt';
-export const BACKUP_VERSION = 1;
+/** v2 : niveaux de tournoi séparés des groupes */
+export const BACKUP_VERSION = 2;
 
 export interface Backup {
   app: typeof BACKUP_APP;
@@ -11,14 +13,23 @@ export interface Backup {
   exportedAt: string;
   club: Club | null;
   groups: Group[];
+  /** absent des sauvegardes v1 */
+  levels?: TournamentLevel[];
   players: Player[];
   seasons: Season[];
   tournaments: TournamentRecord[];
 }
 
 export async function exportBackup(): Promise<Backup> {
-  const [club, groups, players, seasons, tournaments] = await Promise.all([getClub(), db.groups.toArray(), db.players.toArray(), db.seasons.toArray(), db.tournaments.toArray()]);
-  return { app: BACKUP_APP, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), club: club ?? null, groups, players, seasons, tournaments };
+  const [club, groups, levels, players, seasons, tournaments] = await Promise.all([
+    getClub(),
+    db.groups.toArray(),
+    db.levels.toArray(),
+    db.players.toArray(),
+    db.seasons.toArray(),
+    db.tournaments.toArray(),
+  ]);
+  return { app: BACKUP_APP, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), club: club ?? null, groups, levels, players, seasons, tournaments };
 }
 
 /** Vérifie la structure d'une sauvegarde ; renvoie un message d'erreur ou null. */
@@ -35,13 +46,16 @@ export function checkBackup(x: unknown): string | null {
 export async function restoreBackup(b: Backup): Promise<void> {
   const err = checkBackup(b);
   if (err) throw new Error(err);
-  await db.transaction('rw', [db.meta, db.groups, db.players, db.seasons, db.tournaments], async () => {
-    await Promise.all([db.meta.where('key').equals('club').delete(), db.groups.clear(), db.players.clear(), db.seasons.clear(), db.tournaments.clear()]);
+  // ancienne sauvegarde (groupe = niveau + barème) : convertie au nouveau modèle
+  const m = b.levels ? { groups: b.groups, levels: b.levels, tournaments: b.tournaments } : migrateLegacy(b.groups as LegacyGroup[], b.tournaments);
+  await db.transaction('rw', [db.meta, db.groups, db.levels, db.players, db.seasons, db.tournaments], async () => {
+    await Promise.all([db.meta.where('key').equals('club').delete(), db.groups.clear(), db.levels.clear(), db.players.clear(), db.seasons.clear(), db.tournaments.clear()]);
     if (b.club) await db.meta.put({ key: 'club', value: b.club });
-    await db.groups.bulkAdd(b.groups);
+    await db.groups.bulkAdd(m.groups);
+    await db.levels.bulkAdd(m.levels);
     await db.players.bulkAdd(b.players);
     await db.seasons.bulkAdd(b.seasons);
-    await db.tournaments.bulkAdd(b.tournaments);
+    await db.tournaments.bulkAdd(m.tournaments);
   });
 }
 

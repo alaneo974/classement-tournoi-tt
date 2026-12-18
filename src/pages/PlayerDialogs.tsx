@@ -76,7 +76,6 @@ export function PlayerEditor({ player, open, onClose, defaultGroupId }: { player
             <Checkbox
               key={g.id}
               label={g.name}
-              description={g.levelName}
               checked={form.groupIds.includes(g.id)}
               onChange={(v) => setForm({ ...form, groupIds: v ? [...form.groupIds, g.id] : form.groupIds.filter((x) => x !== g.id) })}
             />
@@ -150,7 +149,7 @@ export function ChangeGroupDialog({ player, open, onClose }: { player: Player; o
                 .filter((g) => !player.groupIds.includes(g.id))
                 .map((g) => (
                   <option key={g.id} value={g.id}>
-                    {g.name} {g.levelName ? `(${g.levelName})` : ''}
+                    {g.name}
                   </option>
                 ))}
             </Select>

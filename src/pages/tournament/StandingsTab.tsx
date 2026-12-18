@@ -10,9 +10,9 @@ export function placeLabel(place: number, placeTo: number): string {
 }
 
 export function StandingsTab() {
-  const { rec, data, view, group, name } = useT();
+  const { rec, data, view, level, scale, name } = useT();
   const finished = rec.status === 'finished';
-  const rows = finished ? rec.standings ?? [] : view.standings && group ? awardPoints(view.standings, group, view, data.withdrawn) : null;
+  const rows = finished ? rec.standings ?? [] : view.standings && scale ? awardPoints(view.standings, scale, view, data.withdrawn) : null;
 
   return (
     <div className="space-y-4">
@@ -50,7 +50,7 @@ export function StandingsTab() {
               onClick={async () => {
                 const ok = await confirmDialog({
                   title: 'Clôturer le tournoi ?',
-                  message: `Les points seront attribués selon le barème « ${group?.name} » et ajoutés aux classements.`,
+                  message: `Les points seront attribués selon le niveau « ${level?.name ?? '?'} »${rec.coefficient && rec.coefficient !== 1 ? ` (coefficient ${rec.coefficient.toLocaleString('fr-FR')})` : ''} et ajoutés aux classements.`,
                   confirmLabel: 'Clôturer',
                 });
                 if (!ok) return;

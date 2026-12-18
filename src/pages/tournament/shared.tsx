@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
-import type { Group } from '../../domain/types';
+import type { TournamentLevel } from '../../domain/types';
+import type { Scale } from '../../engine/points';
 import type { TournamentRecord } from '../../domain/tournament';
 import { resultText, type MatchView, type PlayerId, type TournamentData, type TournamentView } from '../../engine';
 
@@ -7,7 +8,11 @@ export interface TournamentCtx {
   rec: TournamentRecord;
   data: TournamentData;
   view: TournamentView;
-  group?: Group;
+  /** niveau du tournoi et barème appliqué (niveau × coefficient) */
+  level?: TournamentLevel;
+  scale?: Scale;
+  /** « Smash · Adultes + Jeunes » */
+  label: string;
   locked: boolean;
   /** nom d'un joueur (« Exempt » / « À déterminer » sinon) */
   name: (id: PlayerId | null | undefined) => string;

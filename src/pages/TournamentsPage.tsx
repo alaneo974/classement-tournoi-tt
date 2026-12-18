@@ -1,5 +1,5 @@
-import { useGroups, useTournaments } from '../data/hooks';
-import type { TournamentRecord } from '../domain/tournament';
+import { useGroups, useLevels, useTournaments } from '../data/hooks';
+import { tournamentLabel, type TournamentRecord } from '../domain/tournament';
 import { computeView, type TournamentData } from '../engine';
 import { href, navigate } from '../lib/router';
 import { Badge, Empty, Fab, LinkButton, PageHeader } from '../ui/kit';
@@ -37,14 +37,14 @@ function TournamentRow({ t, groupName }: { t: TournamentRecord; groupName: strin
 export function TournamentsPage() {
   const tournaments = useTournaments();
   const groups = useGroups() ?? [];
+  const levels = useLevels() ?? [];
   if (!tournaments) return null;
-  const gname = (id: string) => groups.find((g) => g.id === id)?.name ?? '?';
   const open = tournaments.filter((t) => t.status !== 'finished');
   const done = tournaments.filter((t) => t.status === 'finished');
   const list = (items: TournamentRecord[]) => (
     <ul className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
       {items.map((t) => (
-        <TournamentRow key={t.id} t={t} groupName={gname(t.groupId)} />
+        <TournamentRow key={t.id} t={t} groupName={tournamentLabel(t, groups, levels)} />
       ))}
     </ul>
   );

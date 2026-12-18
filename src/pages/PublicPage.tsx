@@ -4,6 +4,7 @@ import { RankingTable } from '../components/RankingTable';
 import { exportBackup } from '../data/backup';
 import { computeRanking, playerHistory } from '../domain/rankings';
 import { buildSnapshot, isSnapshot, type PublicSnapshot } from '../domain/snapshot';
+import { tournamentLabel } from '../domain/tournament';
 import { computeView, resultText, type MatchView, type TournamentData } from '../engine';
 import { useRoute } from '../lib/router';
 import { loadSnapshotFrom } from '../publish';
@@ -81,7 +82,7 @@ export function PublicPage() {
   if (error) return <div className="mx-auto max-w-3xl p-4"><Alert tone="red">{error}</Alert></div>;
   if (!snap) return <p className="p-6 text-center text-slate-500">Chargement du classement…</p>;
 
-  const rows = computeRanking(snap.tournaments, snap.seasons, sid, scope === 'general' ? {} : { groupId: scope });
+  const rows = computeRanking(snap.tournaments, snap.seasons, sid, scope === 'general' ? {} : { groupId: scope, members: snap.players.filter((p) => p.groupIds.includes(scope)).map((p) => p.id) });
   const tours = snap.tournaments.filter((t) => t.seasonId === sid).sort((a, b) => b.date.localeCompare(a.date));
   const gname = (id: string) => snap.groups.find((g) => g.id === id)?.name ?? '';
 
@@ -98,7 +99,7 @@ export function PublicPage() {
         </button>
         <h2 className="text-xl font-bold">{t.name}</h2>
         <p className="text-sm text-slate-400">
-          {new Date(`${t.date}T12:00:00`).toLocaleDateString('fr-FR')} · {gname(t.groupId)} · {t.status === 'finished' ? 'terminé' : `en cours (${view.played}/${view.total})`}
+          {new Date(`${t.date}T12:00:00`).toLocaleDateString('fr-FR')} · {tournamentLabel(t, snap.groups, snap.levels)} · {t.status === 'finished' ? 'terminé' : `en cours (${view.played}/${view.total})`}
         </p>
         {t.standings && (
           <Card title="Classement final">
@@ -248,7 +249,7 @@ export function PublicPage() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{t.name}</span>
                   <span className="block text-xs text-slate-400">
-                    {new Date(`${t.date}T12:00:00`).toLocaleDateString('fr-FR')} · {gname(t.groupId)}
+                    {new Date(`${t.date}T12:00:00`).toLocaleDateString('fr-FR')} · {tournamentLabel(t, snap.groups, snap.levels)}
                   </span>
                 </span>
                 {t.status === 'finished' ? <Badge tone="green">Terminé</Badge> : <Badge tone="amber">En cours</Badge>}

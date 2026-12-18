@@ -20,8 +20,9 @@ export function RankingsPage() {
   const sid = seasonId || club?.currentSeasonId || '';
   const rows = useMemo(() => {
     if (!tournaments || !seasons || !sid) return [];
-    return computeRanking(tournaments, seasons, sid, scope === 'general' ? {} : { groupId: scope });
-  }, [tournaments, seasons, sid, scope]);
+    const members = (players ?? []).filter((p) => p.groupIds.includes(scope)).map((p) => p.id);
+    return computeRanking(tournaments, seasons, sid, scope === 'general' ? {} : { groupId: scope, members });
+  }, [tournaments, seasons, players, sid, scope]);
 
   if (!club || !groups || !players || !seasons) return null;
   const names = new Map(players.map((p) => [p.id, playerName(p)]));
