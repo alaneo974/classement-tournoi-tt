@@ -86,35 +86,28 @@ export function newId(): string {
   return crypto.randomUUID();
 }
 
-export interface Duplicates<P> {
-  /** joueurs portant le même prénom (sans tenir compte des accents ni de la casse) */
-  firstNames: P[][];
-  /** joueurs ayant exactement les mêmes prénom et nom : sans doute un doublon */
-  fullNames: P[][];
+/** Clé d'identité d'un joueur : prénom + nom, sans accents ni casse. */
+export function identityKey(p: Pick<Player, 'firstName' | 'lastName'>): string {
+  const f = normalizeName(p.firstName);
+  const l = normalizeName(p.lastName);
+  return f || l ? `${f}|${l}` : '';
 }
 
-function groupBy<P>(items: P[], key: (p: P) => string): P[][] {
+/** Joueurs actifs en double : mêmes prénom et nom (sans tenir compte des accents ni de la casse). */
+export function findDuplicatePlayers<P extends Pick<Player, 'firstName' | 'lastName'> & { archived?: boolean }>(players: P[]): P[][] {
   const m = new Map<string, P[]>();
-  for (const p of items) {
-    const k = key(p);
+  for (const p of players) {
+    if (p.archived) continue;
+    const k = identityKey(p);
     if (!k) continue;
     m.set(k, [...(m.get(k) ?? []), p]);
   }
   return [...m.values()].filter((g) => g.length > 1);
 }
 
-/** Prénoms et joueurs en double parmi les joueurs actifs (non archivés). */
-export function findDuplicates<P extends Pick<Player, 'firstName' | 'lastName'> & { archived?: boolean }>(players: P[]): Duplicates<P> {
-  const active = players.filter((p) => !p.archived);
-  return {
-    firstNames: groupBy(active, (p) => normalizeName(p.firstName)),
-    fullNames: groupBy(active, (p) => (normalizeName(p.firstName) || normalizeName(p.lastName) ? `${normalizeName(p.firstName)}|${normalizeName(p.lastName)}` : '')),
-  };
-}
-
-/** Autres joueurs actifs ayant ce prénom. */
-export function sameFirstName<P extends Pick<Player, 'firstName'> & { id?: string; archived?: boolean }>(players: P[], firstName: string, exceptId?: string): P[] {
-  const k = normalizeName(firstName);
-  if (!k) return [];
-  return players.filter((p) => !p.archived && (exceptId === undefined || p.id !== exceptId) && normalizeName(p.firstName) === k);
+/** Autre joueur actif ayant déjà ces prénom et nom. */
+export function findSamePlayer<P extends Pick<Player, 'firstName' | 'lastName'> & { id?: string; archived?: boolean }>(players: P[], name: Pick<Player, 'firstName' | 'lastName'>, exceptId?: string): P | undefined {
+  const k = identityKey(name);
+  if (!k) return undefined;
+  return players.find((p) => !p.archived && (exceptId === undefined || p.id !== exceptId) && identityKey(p) === k);
 }

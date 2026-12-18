@@ -44,21 +44,19 @@ describe('saisie des noms', () => {
   });
 });
 
-describe('doublons de prénoms', () => {
-  it('repère prénoms et joueurs en double parmi les actifs', async () => {
-    const { findDuplicates, sameFirstName } = await import('./types');
+describe('joueurs en double', () => {
+  it('repère seulement les mêmes prénom et nom, parmi les actifs', async () => {
+    const { findDuplicatePlayers, findSamePlayer } = await import('./types');
     const ps = [
       { id: '1', firstName: 'Jean', lastName: 'Dupont' },
       { id: '2', firstName: 'jean ', lastName: 'Martin' },
       { id: '3', firstName: 'Léa', lastName: 'Petit' },
       { id: '4', firstName: 'Lea', lastName: 'petit' },
-      { id: '5', firstName: 'Jean', lastName: 'Archivé', archived: true },
-      { id: '6', firstName: 'Paul', lastName: 'Durand' },
+      { id: '5', firstName: 'Jean', lastName: 'Dupont', archived: true },
     ];
-    const d = findDuplicates(ps);
-    expect(d.firstNames.map((g) => g.map((p) => p.id))).toEqual([['1', '2'], ['3', '4']]);
-    expect(d.fullNames.map((g) => g.map((p) => p.id))).toEqual([['3', '4']]);
-    expect(sameFirstName(ps, 'JEAN', '1').map((p) => p.id)).toEqual(['2']);
-    expect(sameFirstName(ps, 'Paul', '6')).toEqual([]);
+    expect(findDuplicatePlayers(ps).map((g) => g.map((p) => p.id))).toEqual([['3', '4']]);
+    expect(findSamePlayer(ps, { firstName: 'JEAN', lastName: 'dupont' })?.id).toBe('1');
+    expect(findSamePlayer(ps, { firstName: 'Jean', lastName: 'Dupont' }, '1')).toBeUndefined();
+    expect(findSamePlayer(ps, { firstName: 'Jean', lastName: 'Roux' })).toBeUndefined();
   });
 });

@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { useGroups, usePlayers } from '../data/hooks';
-import { addPlayer, changePlayerGroup, deletePlayer, importPlayers, updatePlayer, type GroupChangeMode } from '../data/repo';
+import { useGroups, usePlayers, useTournaments } from '../data/hooks';
+import { addPlayer, changePlayerGroup, deletePlayer, importPlayers, mergePlayers, renamePlayers, updatePlayer, type GroupChangeMode } from '../data/repo';
 import { parsePlayersCsv, type CsvResult } from '../domain/csv';
-import { normalizeName, playerName, sameFirstName, type Player } from '../domain/types';
+import { findSamePlayer, identityKey, playerName, type Player } from '../domain/types';
 import { confirmDialog, toast } from '../ui/dialogs';
 import { Alert, Button, Checkbox, Field, Input, Modal, Segmented, Select } from '../ui/kit';
 
@@ -62,10 +62,10 @@ export function PlayerEditor({ player, open, onClose, defaultGroupId }: { player
           save();
         }}
       >
-        <Field label="Prénom" hint={<DuplicateHint players={allPlayers} firstName={form.firstName} lastName={form.lastName} exceptId={player?.id} />}>
+        <Field label="Prénom">
           <Input value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} autoFocus autoCapitalize="words" />
         </Field>
-        <Field label="Nom">
+        <Field label="Nom" hint={<DuplicateHint players={allPlayers} firstName={form.firstName} lastName={form.lastName} exceptId={player?.id} />}>
           <Input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} autoCapitalize="words" />
         </Field>
         <Field label="N° de licence (facultatif)">
@@ -230,15 +230,139 @@ export function ImportCsvDialog({ open, onClose }: { open: boolean; onClose: () 
   );
 }
 
-/** Avertit si le prénom (ou le joueur entier) existe déjà. */
+/** Avertit si un joueur porte déjà ces prénom et nom. */
 function DuplicateHint({ players, firstName, lastName, exceptId }: { players: Player[]; firstName: string; lastName: string; exceptId?: string }) {
-  const same = sameFirstName(players, firstName, exceptId);
-  if (same.length === 0) return null;
-  const twin = same.find((p) => normalizeName(p.lastName) === normalizeName(lastName));
-  if (twin) return <span className="font-semibold text-red-600 dark:text-red-400">⚠ Ce joueur existe déjà : {playerName(twin)}.</span>;
+  const twin = findSamePlayer(players, { firstName, lastName }, exceptId);
+  if (!twin) return null;
+  return <span className="font-semibold text-red-600 dark:text-red-400">⚠ Ce joueur existe déjà : {playerName(twin)}.</span>;
+}
+
+type DupMode = 'merge' | 'rename';
+
+/** Résolution d'un doublon (joueurs aux mêmes prénom et nom) : fusion en un seul joueur, ou noms différents. */
+export function DuplicateDialog({ players, allPlayers, onClose }: { players: Player[]; allPlayers: Player[]; onClose: () => void }) {
+  const groups = useGroups() ?? [];
+  const tournaments = useTournaments() ?? [];
+  const [mode, setMode] = useState<DupMode>('merge');
+  const [keepId, setKeepId] = useState(players[0]?.id ?? '');
+  const [names, setNames] = useState(() => players.map((p) => ({ id: p.id, firstName: p.firstName, lastName: p.lastName })));
+  const [busy, setBusy] = useState(false);
+  const played = (id: string) => tournaments.filter((t) => ((t.data as { entrants?: { id: string }[] }).entrants ?? []).some((e) => e.id === id));
+  const together = tournaments.filter((t) => ((t.data as { entrants?: { id: string }[] }).entrants ?? []).filter((e) => players.some((p) => p.id === e.id)).length > 1);
+  const gnames = (p: Player) =>
+    groups
+      .filter((g) => p.groupIds.includes(g.id))
+      .map((g) => g.name)
+      .join(', ') || 'aucun groupe';
+
+  // noms proposés : encore identiques entre eux, ou déjà portés par un autre joueur ?
+  const keys = names.map((n) => identityKey(n));
+  const renameError = names.some((n) => !n.firstName.trim() && !n.lastName.trim())
+    ? 'Chaque joueur doit avoir un nom.'
+    : new Set(keys).size < keys.length
+      ? 'Les noms sont encore identiques : modifiez au moins l’un d’eux (ex. ajoutez une initiale ou « Jr »).'
+      : (() => {
+          const clash = names.map((n) => findSamePlayer(allPlayers.filter((p) => !players.some((x) => x.id === p.id)), n)).find(Boolean);
+          return clash ? `« ${playerName(clash)} » existe déjà.` : null;
+        })();
+
+  const apply = async () => {
+    setBusy(true);
+    try {
+      if (mode === 'merge') {
+        const keep = players.find((p) => p.id === keepId)!;
+        const ok = await confirmDialog({
+          title: 'Fusionner ces joueurs ?',
+          message: `Il ne restera qu’un seul ${playerName(keep)}, avec tous les groupes, tournois et points des ${players.length} fiches. Cette action est définitive.`,
+          confirmLabel: 'Fusionner',
+          danger: true,
+        });
+        if (!ok) return;
+        await mergePlayers(keepId, players.map((p) => p.id));
+        toast('Joueurs fusionnés');
+      } else {
+        if (renameError) return toast(renameError, 'error');
+        await renamePlayers(names);
+        toast('Noms modifiés');
+      }
+      onClose();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <span className="text-amber-700 dark:text-amber-400">
-      ⚠ Prénom en double, déjà porté par : {same.map((p) => `${p.lastName.toUpperCase()} ${p.firstName}`.trim()).join(', ')}
-    </span>
+    <Modal
+      open
+      onClose={onClose}
+      title={`Doublon : ${playerName(players[0])}`}
+      footer={
+        <Button className="flex-1" disabled={busy || (mode === 'merge' && together.length > 0) || (mode === 'rename' && !!renameError)} onClick={apply}>
+          {mode === 'merge' ? 'Fusionner en un seul joueur' : 'Enregistrer les noms'}
+        </Button>
+      }
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-slate-500 dark:text-slate-400">{players.length} fiches portent le même prénom et le même nom. Choisissez comment résoudre le doublon.</p>
+        <Segmented<DupMode>
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'merge', label: 'Fusionner' },
+            { value: 'rename', label: 'Noms différents' },
+          ]}
+        />
+        {mode === 'merge' ? (
+          <>
+            <p className="text-sm">C’est le même joueur, créé deux fois : on n’en garde qu’un, qui récupère les groupes, les tournois et les points de toutes les fiches.</p>
+            {together.length > 0 && (
+              <Alert tone="red">
+                Fusion impossible : ces joueurs ont joué ensemble ({together.map((t) => `« ${t.name} »`).join(', ')}). Ce sont donc deux personnes : donnez-leur des noms différents.
+              </Alert>
+            )}
+            <fieldset className="space-y-2">
+              <legend className="mb-1 text-sm font-medium text-slate-600 dark:text-slate-300">Fiche à conserver</legend>
+              {players.map((p) => {
+                const n = played(p.id).length;
+                return (
+                  <label key={p.id} className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3 ${keepId === p.id ? 'border-brand-600 bg-brand-50 dark:bg-brand-700/20' : 'border-slate-200 dark:border-slate-700'}`}>
+                    <input type="radio" name="keep" className="mt-1 size-5 accent-brand-600" checked={keepId === p.id} onChange={() => setKeepId(p.id)} />
+                    <span className="min-w-0 flex-1 text-sm">
+                      <span className="block font-semibold">{playerName(p)}</span>
+                      <span className="block text-slate-500">
+                        {gnames(p)} · {n} tournoi{n > 1 ? 's' : ''}
+                        {p.licence ? ` · licence ${p.licence}` : ''} · créé le {new Date(p.createdAt).toLocaleDateString('fr-FR')}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </fieldset>
+          </>
+        ) : (
+          <>
+            <p className="text-sm">Ce sont des joueurs différents : donnez à chacun un nom qui les distingue (initiale, deuxième prénom…). Le nouveau nom apparaît aussi dans leurs tournois.</p>
+            {players.map((p, i) => (
+              <div key={p.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                <p className="mb-2 text-xs text-slate-500">
+                  {gnames(p)} · {played(p.id).length} tournoi(s)
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Prénom">
+                    <Input value={names[i].firstName} onChange={(e) => setNames(names.map((n, k) => (k === i ? { ...n, firstName: e.target.value } : n)))} />
+                  </Field>
+                  <Field label="Nom">
+                    <Input value={names[i].lastName} onChange={(e) => setNames(names.map((n, k) => (k === i ? { ...n, lastName: e.target.value } : n)))} />
+                  </Field>
+                </div>
+              </div>
+            ))}
+            {renameError && <Alert tone="amber">{renameError}</Alert>}
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }
