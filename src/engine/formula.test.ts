@@ -52,6 +52,31 @@ describe('formule calculée', () => {
     expect(long.duration).toBeLessThanOrEqual(240);
   });
 
+  it('progression d’un cran au plus d’un tour à l’autre (jamais 1 set puis 4 sets gagnants)', () => {
+    const LEVEL: Record<number, number> = { 1: 0, 3: 1, 5: 2, 7: 3 };
+    for (const n of [4, 6, 8, 10, 12, 16, 20, 24, 32]) {
+      for (const tables of [2, 4, 8]) {
+        for (const minutes of [45, 60, 90, 120, 180, 240, 360]) {
+          for (const barrage of [true, false]) {
+            const f = planFormula(n, tables, constraints(minutes, barrage))!.best.formula;
+            for (let i = 1; i < f.formats.length; i++) {
+              const step = LEVEL[f.formats[i]] - LEVEL[f.formats[i - 1]];
+              expect(step, `n=${n} ${tables} tables ${minutes} min : ${formatsText(f)}`).toBeGreaterThanOrEqual(0);
+              expect(step, `n=${n} ${tables} tables ${minutes} min : ${formatsText(f)}`).toBeLessThanOrEqual(1);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('8 joueurs, 4 tables, 1 h 30 : 1 set en poule, puis 2 sets gagnants, puis 3 sets gagnants', () => {
+    const f = planFormula(8, 4, constraints(90, false))!.best.formula;
+    expect(f.formats[0]).toBe(1);
+    expect(f.formats).toContain(3);
+    expect(f.formats[f.formats.length - 1]).toBe(5);
+  });
+
   it('jamais plus de 4 sets gagnants, et seulement au dernier tour', () => {
     for (const n of [4, 8, 16, 24]) {
       const f = planFormula(n, 8, constraints(480, true))!.best.formula;

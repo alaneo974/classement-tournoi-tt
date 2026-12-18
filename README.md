@@ -94,7 +94,7 @@ Configurations essayées :
 - **Poules** : 2 poules ou plus de 3 à 6 joueurs, ou une poule unique jusqu'à 8 joueurs.
 - **Sortie de poule** : sans barrage, les rangs 1 à k de chaque poule vont dans la **partie haute**, les autres dans la **partie basse** (ou tout le monde dans un même tableau) ; avec barrages, les rangs 1 à k sont qualifiés d'office et les rangs k+1 et k+2 jouent un **barrage croisé** entre poules (gagnant en haut, perdant en bas).
 - **Forme de chaque partie** : poule unique, tableau à classement intégral, ou **« d tours de tableau puis poules »** (chaque tour coupe le groupe en deux : vainqueurs en haut, perdants en bas ; les groupes restants jouent une poule). Avec 4 joueurs en haut et 4 en bas, par exemple, les deux parties ont la même forme, et chacun joue le même nombre de matchs.
-- **Longueur des matchs** par tour, croissante : 1 set, 2, 3 ou 4 sets gagnants au maximum (poules au plus en 3 sets gagnants, 4 sets gagnants seulement au dernier tour). Exemple : poules et barrages en 1 set, tours 1 et 2 en 1 set, dernier tour en 3 sets gagnants.
+- **Longueur des matchs** par tour, **progressive** : 1 set, 2, 3 ou 4 sets gagnants au maximum, en ne montant que **d'un cran au plus d'un tour à l'autre** (jamais 1 set puis directement 4 sets gagnants). Poules au plus en 3 sets gagnants, 4 sets gagnants seulement au dernier tour. Exemple avec 8 joueurs : poules en 1 set, puis 2 sets gagnants, puis 3 sets gagnants au dernier tour.
 
 **Estimation de la durée** : un match dure en moyenne `sets joués × 4 min + 2 min` (annonce, échauffement), avec 1 ; 2,4 ; 3,8 ; 5,2 sets joués en moyenne pour 1 à 4 sets gagnants entre joueurs de niveau proche. Les matchs d'un même tour se jouent en parallèle sur les tables ; 10 % de marge s'ajoutent.
 
