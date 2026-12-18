@@ -14,6 +14,8 @@ import {
   importPlayers,
   listGroups,
   listLevels,
+  mergePlayers,
+  renamePlayers,
   moveGroup,
   nextSeasonName,
   resetSeason,
@@ -133,5 +135,38 @@ describe('stockage local', () => {
     await addPlayersToGroups([p2.id], [a.id, b.id]);
     expect((await db.players.get(p2.id))!.groupIds).toEqual([a.id, b.id]);
     await expect(deleteGroup(a.id)).resolves.toBeUndefined();
+  });
+
+  it('fusionne deux fiches d’un même joueur, historique compris', async () => {
+    const a = await addGroup('A');
+    const b = await addGroup('B');
+    const keep = await addPlayer({ firstName: 'Léa', lastName: 'Petit', groupIds: [a.id] });
+    const dup = await addPlayer({ firstName: 'Lea', lastName: 'PETIT', groupIds: [b.id], licence: '42' });
+    await db.tournaments.add({
+      id: 't', name: 'T', date: '2026-01-01', seasonId: 's', groupIds: [b.id], levelId: 'l', coefficient: 1, status: 'finished', createdAt: '2026-01-01',
+      data: { entrants: [{ id: dup.id, name: 'Lea PETIT', rating: 0 }, { id: 'x', name: 'X', rating: 0 }], results: { m: { a: dup.id, b: 'x', setsA: 3, setsB: 0 } } },
+      standings: [{ playerId: dup.id, place: 1, placeTo: 1, points: 100 }, { playerId: 'x', place: 2, placeTo: 2, points: 10 }],
+    });
+    await mergePlayers(keep.id, [keep.id, dup.id]);
+    expect(await db.players.get(dup.id)).toBeUndefined();
+    expect(await db.players.get(keep.id)).toMatchObject({ groupIds: [a.id, b.id], licence: '42' });
+    const t = (await db.tournaments.get('t'))!;
+    expect(t.standings![0].playerId).toBe(keep.id);
+    expect(JSON.stringify(t.data)).not.toContain(dup.id);
+    expect((t.data as { entrants: { id: string; name: string }[] }).entrants[0]).toMatchObject({ id: keep.id, name: 'Léa Petit' });
+  });
+
+  it('refuse de fusionner des joueurs qui ont joué ensemble, et renomme', async () => {
+    const p1 = await addPlayer({ firstName: 'Jean', lastName: 'Dupont', groupIds: [] });
+    const p2 = await addPlayer({ firstName: 'Jean', lastName: 'Dupont', groupIds: [] });
+    await db.tournaments.add({
+      id: 't', name: 'Open', date: '2026-01-01', seasonId: 's', groupIds: [], levelId: 'l', coefficient: 1, status: 'running', createdAt: '2026-01-01',
+      data: { entrants: [{ id: p1.id, name: 'Jean Dupont', rating: 0 }, { id: p2.id, name: 'Jean Dupont', rating: 0 }] },
+    });
+    await expect(mergePlayers(p1.id, [p2.id])).rejects.toThrow(/Open/);
+    await renamePlayers([{ id: p2.id, firstName: 'Jean', lastName: 'Dupont Jr' }]);
+    expect((await db.players.get(p2.id))!.lastName).toBe('Dupont Jr');
+    const entrants = ((await db.tournaments.get('t'))!.data as { entrants: { id: string; name: string }[] }).entrants;
+    expect(entrants.find((e) => e.id === p2.id)!.name).toBe('Jean Dupont Jr');
   });
 });

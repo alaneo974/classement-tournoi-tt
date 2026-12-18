@@ -1,6 +1,6 @@
 import type { CsvPlayerRow } from '../domain/csv';
 import { defaultLevels } from '../domain/migration';
-import { DEFAULT_LEVELS, newId, type Club, type Group, type Player, type Season, type TournamentLevel } from '../domain/types';
+import { DEFAULT_LEVELS, newId, playerName, type Club, type Group, type Player, type Season, type TournamentLevel } from '../domain/types';
 import { db, getClub } from './db';
 
 const now = () => new Date().toISOString();
@@ -216,6 +216,59 @@ export async function deletePlayer(id: string): Promise<void> {
   } else {
     await db.players.delete(id);
   }
+}
+
+/** Tournois où ces joueurs se sont affrontés ou ont joué ensemble (fusion impossible). */
+export async function sharedTournaments(playerIds: string[]): Promise<string[]> {
+  const ts = await db.tournaments.toArray();
+  return ts.filter((t) => ((t.data as { entrants?: { id: string }[] }).entrants ?? []).filter((e) => playerIds.includes(e.id)).length > 1).map((t) => t.name);
+}
+
+/**
+ * Fusionne des joueurs en double : `keepId` récupère les groupes, la licence et tout l'historique
+ * (tournois, résultats, points) des autres, qui sont ensuite supprimés.
+ * Refusé si deux d'entre eux ont participé au même tournoi.
+ */
+export async function mergePlayers(keepId: string, otherIds: string[]): Promise<void> {
+  const others = otherIds.filter((id) => id !== keepId);
+  if (others.length === 0) return;
+  const shared = await sharedTournaments([keepId, ...others]);
+  if (shared.length) throw new Error(`Fusion impossible : ces joueurs ont participé ensemble à ${shared.map((n) => `« ${n} »`).join(', ')}. Donnez-leur plutôt des noms différents.`);
+  await db.transaction('rw', db.players, db.tournaments, async () => {
+    const keep = await db.players.get(keepId);
+    if (!keep) throw new Error('Joueur introuvable');
+    const merged = (await db.players.bulkGet(others)).filter((p): p is Player => !!p);
+    const groupIds = [...new Set([...keep.groupIds, ...merged.flatMap((p) => p.groupIds)])];
+    const licence = keep.licence ?? merged.find((p) => p.licence)?.licence;
+    await db.players.update(keepId, { groupIds, licence, archived: false });
+    const name = playerName(keep);
+    for (const t of await db.tournaments.toArray()) {
+      const json = JSON.stringify({ data: t.data, standings: t.standings });
+      if (!others.some((id) => json.includes(id))) continue;
+      // les identifiants sont des UUID : un remplacement textuel est sûr
+      let next = json;
+      for (const id of others) next = next.split(id).join(keepId);
+      const { data, standings } = JSON.parse(next) as Pick<typeof t, 'data' | 'standings'>;
+      const d = data as { entrants?: { id: string; name: string }[] };
+      d.entrants = d.entrants?.map((e) => (e.id === keepId ? { ...e, name } : e));
+      await db.tournaments.update(t.id, { data, standings });
+    }
+    await db.players.bulkDelete(others);
+  });
+}
+
+/** Renomme plusieurs joueurs d'un coup (résolution d'un doublon). */
+export async function renamePlayers(names: { id: string; firstName: string; lastName: string }[]): Promise<void> {
+  await db.transaction('rw', db.players, db.tournaments, async () => {
+    for (const n of names) await db.players.update(n.id, { firstName: n.firstName.trim(), lastName: n.lastName.trim() });
+    // le nouveau nom apparaît aussi dans les tournois déjà joués
+    const byId = new Map(names.map((n) => [n.id, playerName({ firstName: n.firstName.trim(), lastName: n.lastName.trim() })]));
+    for (const t of await db.tournaments.toArray()) {
+      const d = t.data as { entrants?: { id: string; name: string }[] };
+      if (!d.entrants?.some((e) => byId.has(e.id))) continue;
+      await db.tournaments.update(t.id, { data: { ...d, entrants: d.entrants.map((e) => (byId.has(e.id) ? { ...e, name: byId.get(e.id)! } : e)) } });
+    }
+  });
 }
 
 export async function importPlayers(rows: CsvPlayerRow[]): Promise<{ added: number; updated: number }> {
