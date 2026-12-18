@@ -2,14 +2,14 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useMemo, useState } from 'react';
 import { db } from '../../data/db';
 import { useGroups, useLevels } from '../../data/hooks';
-import { deleteTournament, renameTournament, saveTournamentData, updateTournamentScale } from '../../data/tournaments';
-import { tournamentLabel, tournamentScale } from '../../domain/tournament';
+import { deleteTournament, saveTournamentData, updateTournamentMeta } from '../../data/tournaments';
+import { tournamentGroupIds, tournamentLabel, tournamentScale } from '../../domain/tournament';
 import { computeView, formatsText, isFormulaScheme, type MatchView, type PlayerId, type TournamentData } from '../../engine';
 import { href, navigate } from '../../lib/router';
 import { rankingImage, shareOrDownload } from '../../lib/shareImage';
 import { placeLabel } from './StandingsTab';
 import { confirmDialog, toast } from '../../ui/dialogs';
-import { Button, Checkbox, Empty, Field, Input, Modal, PageHeader, Select } from '../../ui/kit';
+import { Alert, Button, Checkbox, Empty, Field, Input, Modal, PageHeader, Select } from '../../ui/kit';
 import { BarragesTab } from './BarragesTab';
 import { BracketTab } from './BracketTab';
 import { PlayersTab } from './PlayersTab';
@@ -28,6 +28,8 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [tables, setTables] = useState(ctx.data.config.tables);
   const [poolDetail, setPoolDetail] = useState(!!ctx.data.config.poolSetDetail);
   const levels = useLevels() ?? [];
+  const groups = useGroups() ?? [];
+  const [groupIds, setGroupIds] = useState(() => tournamentGroupIds(ctx.rec));
   const [levelId, setLevelId] = useState(ctx.rec.levelId);
   const [coefText, setCoefText] = useState(String(ctx.rec.coefficient ?? 1));
   const coefficient = Number(coefText.replace(',', '.'));
@@ -53,9 +55,11 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           <Button
             className="flex-1"
             onClick={async () => {
-              if (!ctx.locked && !coefOk) return toast('Coefficient invalide', 'error');
-              await renameTournament(ctx.rec.id, name || ctx.rec.name, date);
-              if (!ctx.locked && (levelId !== ctx.rec.levelId || coefficient !== ctx.rec.coefficient)) await updateTournamentScale(ctx.rec.id, levelId, coefficient);
+              if (!coefOk) return toast('Coefficient invalide', 'error');
+              if (groupIds.length === 0) return toast('Choisissez au moins un groupe', 'error');
+              const rescored = ctx.finished && (levelId !== ctx.rec.levelId || coefficient !== ctx.rec.coefficient);
+              await updateTournamentMeta(ctx.rec.id, { name, date, groupIds, levelId, coefficient });
+              if (rescored) toast('Points du tournoi recalculés');
               if (tables !== ctx.data.config.tables || poolDetail !== !!ctx.data.config.poolSetDetail)
                 await ctx.update({ ...ctx.data, config: { ...ctx.data.config, tables, poolSetDetail: poolDetail } });
               onClose();
@@ -113,8 +117,15 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
         <Field label="Date">
           <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
-        {!ctx.locked && (
-          <div className="grid grid-cols-2 gap-3">
+        {ctx.finished && <Alert tone="blue">Tournoi clôturé : vous pouvez tout corriger (nom, niveau, coefficient, groupes, scores). Les points sont recalculés automatiquement.</Alert>}
+        <Field label="Groupes">
+          <div>
+            {groups.map((g) => (
+              <Checkbox key={g.id} label={g.name} checked={groupIds.includes(g.id)} onChange={(v) => setGroupIds(v ? [...groupIds, g.id] : groupIds.filter((x) => x !== g.id))} />
+            ))}
+          </div>
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
             <Field label="Niveau">
               <Select value={levelId} onChange={(e) => setLevelId(e.target.value)}>
                 {levels.map((l) => (
@@ -128,7 +139,6 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
               <Input type="number" inputMode="decimal" step="0.1" min={0.1} value={coefText} onChange={(e) => setCoefText(e.target.value)} />
             </Field>
           </div>
-        )}
         <Field label="Tables disponibles" hint="Modifiable à tout moment (table libérée ou ajoutée).">
           <div className="flex items-center gap-3">
             <Button variant="secondary" aria-label="Une table de moins" onClick={() => setTables(Math.max(1, tables - 1))}>
@@ -186,8 +196,11 @@ export function TournamentPage({ id }: { id: string }) {
     async (next: TournamentData, undoLabel?: string) => {
       if (!data) return;
       const prev = data;
-      await saveTournamentData(id, next);
-      if (undoLabel) toast(undoLabel, 'ok', { label: 'Annuler', onClick: () => saveTournamentData(id, prev) });
+      const outcome = await saveTournamentData(id, next);
+      const undo = { label: 'Annuler', onClick: () => void saveTournamentData(id, prev) };
+      if (outcome === 'reopened') toast('Classement incomplet : le tournoi repasse en cours, ses points sont retirés', 'ok', undo);
+      else if (outcome === 'recomputed') toast(undoLabel ? `${undoLabel} · points recalculés` : 'Points du tournoi recalculés', 'ok', undo);
+      else if (undoLabel) toast(undoLabel, 'ok', undo);
     },
     [data, id],
   );
@@ -195,7 +208,7 @@ export function TournamentPage({ id }: { id: string }) {
   if (rec === null) return null;
   if (!rec || !data || !view) return <Empty>Tournoi introuvable.</Empty>;
 
-  const locked = rec.status === 'finished';
+  const finished = rec.status === 'finished';
   const ctx: TournamentCtx = {
     rec,
     data,
@@ -206,7 +219,7 @@ export function TournamentPage({ id }: { id: string }) {
       return l ? tournamentScale(rec, l) : undefined;
     })(),
     label: tournamentLabel(rec, groups, levels),
-    locked,
+    finished,
     name,
     update,
     openScore: (m: MatchView) => setScoreFor(m.id),
@@ -214,14 +227,14 @@ export function TournamentPage({ id }: { id: string }) {
   const hasPools = data.config.format !== 'bracket';
   const hasBracket = data.config.format !== 'pools';
   const tabs: { id: Tab; label: string }[] = [
-    ...(locked ? [] : [{ id: 'matchs' as Tab, label: 'Matchs' }]),
+    { id: 'matchs' as Tab, label: 'Matchs' },
     ...(hasPools ? [{ id: 'poules' as Tab, label: 'Poules' }] : []),
     ...(view.barrages.length ? [{ id: 'barrages' as Tab, label: 'Barrages' }] : []),
     ...(hasBracket && (view.bracket.length || !view.structure) ? [{ id: 'tableau' as Tab, label: 'Tableau' }] : []),
     { id: 'classement', label: 'Classement' },
     { id: 'joueurs', label: 'Joueurs' },
   ];
-  const active: Tab = tab && tabs.some((t) => t.id === tab) ? tab : locked ? 'classement' : rec.status === 'draft' ? (hasPools ? 'poules' : 'joueurs') : 'matchs';
+  const active: Tab = tab && tabs.some((t) => t.id === tab) ? tab : finished ? 'classement' : rec.status === 'draft' ? (hasPools ? 'poules' : 'joueurs') : 'matchs';
   const scoreMatch = scoreFor ? view.matches.find((m) => m.id === scoreFor) : undefined;
   const pct = view.total ? Math.round((view.played / view.total) * 100) : 0;
 

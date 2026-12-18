@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useGroups, usePlayers } from '../data/hooks';
-import { playerName, type Player } from '../domain/types';
+import { findDuplicates, playerName, type Player } from '../domain/types';
 import { href } from '../lib/router';
-import { Badge, Button, Empty, Fab, Input, PageHeader } from '../ui/kit';
+import { Alert, Badge, Button, Empty, Fab, Input, PageHeader } from '../ui/kit';
 import { ImportCsvDialog, PlayerEditor } from './PlayerDialogs';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -24,7 +24,11 @@ export function PlayersPage() {
       .sort((a, b) => a.lastName.localeCompare(b.lastName, 'fr') || a.firstName.localeCompare(b.firstName, 'fr'));
   }, [players, q, groupFilter]);
 
+  const dups = useMemo(() => findDuplicates(players ?? []), [players]);
   if (!players) return null;
+  const dupFirst = new Set(dups.firstNames.flat().map((p) => p.id));
+  const dupFull = new Set(dups.fullNames.flat().map((p) => p.id));
+  const short = (p: Player) => `${p.lastName.toUpperCase()} ${p.firstName}`.trim();
   const gname = (id: string) => groups.find((g) => g.id === id)?.name ?? '?';
 
   return (
@@ -38,6 +42,17 @@ export function PlayersPage() {
         }
       />
       <div className="space-y-3">
+        {dups.fullNames.length > 0 && (
+          <Alert tone="red">
+            <strong>Joueurs en double</strong> (mêmes prénom et nom) : {dups.fullNames.map((g) => `${short(g[0])} ×${g.length}`).join(' · ')}. Supprimez le doublon ou corrigez son nom.
+          </Alert>
+        )}
+        {dups.firstNames.length > 0 && (
+          <Alert tone="amber">
+            <strong>Prénoms en double</strong> :{' '}
+            {dups.firstNames.map((g) => `${g[0].firstName} (${g.map((p) => p.lastName.toUpperCase() || '?').join(', ')})`).join(' · ')}. Pensez à utiliser le nom pour les distinguer.
+          </Alert>
+        )}
         <Input type="search" placeholder="Rechercher un joueur…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Rechercher" />
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
           {[{ id: '', name: 'Tous' }, ...groups, { id: 'none', name: 'Sans groupe' }].map((g) => (
@@ -67,6 +82,7 @@ export function PlayersPage() {
                       {p.lastName.toUpperCase()} {p.firstName}
                     </span>
                     <span className="mt-0.5 flex flex-wrap gap-1">
+                      {dupFull.has(p.id) ? <Badge tone="red">doublon</Badge> : dupFirst.has(p.id) && <Badge tone="amber">prénom en double</Badge>}
                       {p.groupIds.map((id) => (
                         <Badge key={id}>{gname(id)}</Badge>
                       ))}

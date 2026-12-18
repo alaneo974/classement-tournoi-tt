@@ -8,7 +8,7 @@ import { Alert, Badge, Button, Card, Select } from '../../ui/kit';
 import { useT } from './shared';
 
 export function PlayersTab() {
-  const { data, update, name, locked, rec } = useT();
+  const { data, update, name, rec } = useT();
   const allPlayers = usePlayers();
   const started = hasAnyResult(data) || Object.keys(data.live).length > 0;
   const [adding, setAdding] = useState('');
@@ -22,7 +22,7 @@ export function PlayersTab() {
 
   return (
     <div className="space-y-4">
-      {!started && !locked && (
+      {!started && (
         <Alert tone="blue">
           Avant le premier match, un joueur absent peut être retiré : le tirage est refait automatiquement.
           {bracketOnly && ' Touchez deux joueurs pour échanger leurs places dans le tableau.'}
@@ -37,7 +37,7 @@ export function PlayersTab() {
                 <span className="w-8 shrink-0 text-center text-sm font-bold text-slate-400">{i + 1}</span>
                 <button
                   type="button"
-                  disabled={!bracketOnly || started || locked}
+                  disabled={!bracketOnly || started}
                   className="min-w-0 flex-1 truncate text-left font-semibold disabled:cursor-default"
                   onClick={async () => {
                     if (!swapFrom) return setSwapFrom(id);
@@ -52,43 +52,42 @@ export function PlayersTab() {
                     </span>
                   )}
                 </button>
-                {!locked &&
-                  (!started ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-red-600 dark:text-red-400"
-                      onClick={async () => {
-                        if (data.entrants.length <= 2) return toast('Il faut au moins 2 joueurs', 'error');
-                        const ok = await confirmDialog({ title: `Retirer ${name(id)} ?`, message: 'Joueur absent : il est retiré et le tirage est refait (les modifications manuelles du tirage sont perdues).', danger: true, confirmLabel: 'Retirer' });
-                        if (ok) await update(removeEntrant(data, id), `${name(id)} retiré`);
-                      }}
-                    >
-                      Absent
-                    </Button>
-                  ) : withdrawn ? (
-                    <Button size="sm" variant="ghost" onClick={() => update(reinstate(data, id), `${name(id)} réintégré`)}>
-                      Réintégrer
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-red-600 dark:text-red-400"
-                      onClick={async () => {
-                        const ok = await confirmDialog({ title: `Forfait / abandon de ${name(id)} ?`, message: 'Ses matchs restants seront perdus par forfait (score standard). Les matchs déjà joués sont conservés.', danger: true, confirmLabel: 'Déclarer forfait' });
-                        if (ok) await update(withdraw(data, id), `${name(id)} déclaré forfait`);
-                      }}
-                    >
-                      Forfait
-                    </Button>
-                  ))}
+                {!started ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-red-600 dark:text-red-400"
+                    onClick={async () => {
+                      if (data.entrants.length <= 2) return toast('Il faut au moins 2 joueurs', 'error');
+                      const ok = await confirmDialog({ title: `Retirer ${name(id)} ?`, message: 'Joueur absent : il est retiré et le tirage est refait (les modifications manuelles du tirage sont perdues).', danger: true, confirmLabel: 'Retirer' });
+                      if (ok) await update(removeEntrant(data, id), `${name(id)} retiré`);
+                    }}
+                  >
+                    Absent
+                  </Button>
+                ) : withdrawn ? (
+                  <Button size="sm" variant="ghost" onClick={() => update(reinstate(data, id), `${name(id)} réintégré`)}>
+                    Réintégrer
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-red-600 dark:text-red-400"
+                    onClick={async () => {
+                      const ok = await confirmDialog({ title: `Forfait / abandon de ${name(id)} ?`, message: 'Ses matchs restants seront perdus par forfait (score standard). Les matchs déjà joués sont conservés.', danger: true, confirmLabel: 'Déclarer forfait' });
+                      if (ok) await update(withdraw(data, id), `${name(id)} déclaré forfait`);
+                    }}
+                  >
+                    Forfait
+                  </Button>
+                )}
               </li>
             );
           })}
         </ol>
       </Card>
-      {!started && !locked && (
+      {!started && (
         <Card title="Tirage">
           <div className="space-y-3">
             {candidates.length > 0 && (

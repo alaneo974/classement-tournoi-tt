@@ -21,21 +21,57 @@ export async function createTournamentRecord(input: { name: string; date: string
   return rec.id;
 }
 
-export async function saveTournamentData(id: string, data: TournamentData): Promise<void> {
+/** Résultat d'un enregistrement : le tournoi clôturé a-t-il dû être rouvert (classement redevenu incomplet) ? */
+export type SaveOutcome = 'ok' | 'recomputed' | 'reopened';
+
+/**
+ * Classement et points d'un tournoi clôturé, recalculés après une correction.
+ * Si le classement n'est plus complet (score effacé…), le tournoi repasse « en cours ».
+ */
+async function refreshFinished(rec: TournamentRecord, data: TournamentData, levelId: string, coefficient: number): Promise<Partial<TournamentRecord>> {
+  const level = await db.levels.get(levelId);
+  const view = computeView(data);
+  if (!level || !view.standings) return { status: 'running', standings: undefined, finishedAt: undefined };
+  const standings = awardPoints(view.standings, tournamentScale({ coefficient }, level), view, data.withdrawn);
+  return { status: 'finished', standings, finishedAt: rec.finishedAt ?? new Date().toISOString() };
+}
+
+export async function saveTournamentData(id: string, data: TournamentData): Promise<SaveOutcome> {
   const rec = await db.tournaments.get(id);
-  if (!rec) return;
+  if (!rec) return 'ok';
+  if (rec.status === 'finished') {
+    const patch = await refreshFinished(rec, data, rec.levelId, rec.coefficient ?? 1);
+    await db.tournaments.update(id, { ...patch, data });
+    return patch.status === 'finished' ? 'recomputed' : 'reopened';
+  }
   const started = Object.keys(data.results).length > 0 || Object.keys(data.live).length > 0;
-  const status: TournamentStatus = rec.status === 'finished' ? 'finished' : started ? 'running' : 'draft';
+  const status: TournamentStatus = started ? 'running' : 'draft';
   await db.tournaments.update(id, { data, status });
+  return 'ok';
 }
 
-export async function renameTournament(id: string, name: string, date: string): Promise<void> {
-  await db.tournaments.update(id, { name: name.trim(), date });
+export interface TournamentMeta {
+  name: string;
+  date: string;
+  groupIds: string[];
+  levelId: string;
+  coefficient: number;
 }
 
-/** Change le niveau ou le coefficient d'un tournoi non clôturé. */
-export async function updateTournamentScale(id: string, levelId: string, coefficient: number): Promise<void> {
-  await db.tournaments.update(id, { levelId, coefficient });
+/**
+ * Modifie nom, date, groupes, niveau et coefficient, y compris d'un tournoi clôturé :
+ * ses points sont alors recalculés.
+ */
+export async function updateTournamentMeta(id: string, meta: TournamentMeta): Promise<void> {
+  const rec = await db.tournaments.get(id);
+  if (!rec) throw new Error('Tournoi introuvable');
+  if (!(meta.coefficient > 0)) throw new Error('Coefficient invalide');
+  if (meta.groupIds.length === 0) throw new Error('Choisissez au moins un groupe');
+  const patch: Partial<TournamentRecord> = { name: meta.name.trim() || rec.name, date: meta.date, groupIds: meta.groupIds, levelId: meta.levelId, coefficient: meta.coefficient };
+  if (rec.status === 'finished' && (meta.levelId !== rec.levelId || meta.coefficient !== rec.coefficient)) {
+    Object.assign(patch, await refreshFinished(rec, rec.data as TournamentData, meta.levelId, meta.coefficient));
+  }
+  await db.tournaments.update(id, patch);
 }
 
 export async function deleteTournament(id: string): Promise<void> {
@@ -55,7 +91,7 @@ export async function finalizeTournament(id: string): Promise<void> {
   await db.tournaments.update(id, { status: 'finished', standings, finishedAt: new Date().toISOString(), data: { ...data, live: {} } });
 }
 
-/** Rouvre un tournoi clôturé (les points sont retirés du classement jusqu'à la nouvelle clôture). */
+/** Retire un tournoi clôturé des classements (ses points comptent de nouveau à la prochaine clôture). */
 export async function reopenTournament(id: string): Promise<void> {
   await db.tournaments.update(id, { status: 'running', standings: undefined, finishedAt: undefined });
 }

@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { useGroups } from '../data/hooks';
+import { useGroups, usePlayers } from '../data/hooks';
 import { addPlayer, changePlayerGroup, deletePlayer, importPlayers, updatePlayer, type GroupChangeMode } from '../data/repo';
 import { parsePlayersCsv, type CsvResult } from '../domain/csv';
-import { playerName, type Player } from '../domain/types';
+import { normalizeName, playerName, sameFirstName, type Player } from '../domain/types';
 import { confirmDialog, toast } from '../ui/dialogs';
 import { Alert, Button, Checkbox, Field, Input, Modal, Segmented, Select } from '../ui/kit';
 
 export function PlayerEditor({ player, open, onClose, defaultGroupId }: { player?: Player; open: boolean; onClose: () => void; defaultGroupId?: string }) {
   const groups = useGroups() ?? [];
+  const allPlayers = usePlayers() ?? [];
   const [form, setForm] = useState(() => ({
     firstName: player?.firstName ?? '',
     lastName: player?.lastName ?? '',
@@ -61,7 +62,7 @@ export function PlayerEditor({ player, open, onClose, defaultGroupId }: { player
           save();
         }}
       >
-        <Field label="Prénom">
+        <Field label="Prénom" hint={<DuplicateHint players={allPlayers} firstName={form.firstName} lastName={form.lastName} exceptId={player?.id} />}>
           <Input value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} autoFocus autoCapitalize="words" />
         </Field>
         <Field label="Nom">
@@ -226,5 +227,18 @@ export function ImportCsvDialog({ open, onClose }: { open: boolean; onClose: () 
         )}
       </div>
     </Modal>
+  );
+}
+
+/** Avertit si le prénom (ou le joueur entier) existe déjà. */
+function DuplicateHint({ players, firstName, lastName, exceptId }: { players: Player[]; firstName: string; lastName: string; exceptId?: string }) {
+  const same = sameFirstName(players, firstName, exceptId);
+  if (same.length === 0) return null;
+  const twin = same.find((p) => normalizeName(p.lastName) === normalizeName(lastName));
+  if (twin) return <span className="font-semibold text-red-600 dark:text-red-400">⚠ Ce joueur existe déjà : {playerName(twin)}.</span>;
+  return (
+    <span className="text-amber-700 dark:text-amber-400">
+      ⚠ Prénom en double, déjà porté par : {same.map((p) => `${p.lastName.toUpperCase()} ${p.firstName}`.trim()).join(', ')}
+    </span>
   );
 }

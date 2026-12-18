@@ -16,7 +16,7 @@ Application en ligne : <https://alaneo974.github.io/classement-tournoi-tt/>
 | --- | --- |
 | Club et groupes | Création du club, groupes ordonnés du plus fort au plus faible : un nom et des joueurs (recherche ou création d'un joueur directement dans le groupe) |
 | Niveaux de tournoi | Les 5 niveaux WTT de base (Smash 2048 → 256, Champions 1024 → 128, Star Contender 512 → 64, Contender 256 → 32, Feeder 128 → 16 pts) et des niveaux personnalisés (nom, points max et min, dégressif WTT ou linéaire) |
-| Joueurs | Ajout, modification, suppression (archivage s'il a un historique), import CSV, plusieurs groupes par joueur, action « Changer de groupe » avec confirmation |
+| Joueurs | Ajout, modification, suppression (archivage s'il a un historique), import CSV, plusieurs groupes par joueur, action « Changer de groupe » avec confirmation, signalement des prénoms en double (et des joueurs en double) |
 | Tournois | 4 formats, **formule calculée selon le temps disponible** (nombre de matchs, barrages ou non, longueur des matchs de 1 set à 4 sets gagnants), poules au meilleur des 3/5/7 manches, tableaux au vainqueur seul, nombre de tables, tirage serpentin ou aléatoire, modification manuelle des poules et des tableaux, matchs amicaux pour les joueurs en attente |
 | Conduite | File d'annonce « Table X : A vs B », saisie du score en un appui, détail des manches facultatif, annulation, forfaits/abandons, correction de score |
 | Classements | Général du club et par groupe, saisons (saison suivante avec les mêmes joueurs, report ou remise à zéro des points, réinitialisation), fiche joueur avec historique et courbe d'évolution |
@@ -60,7 +60,7 @@ Ouvrez l'application dans Chrome, puis menu ⋮ → **Installer l'application** 
 - Entre les deux, la répartition suit une courbe **dégressive façon WTT** (chaque fois que la place double, on garde environ 60 % de l'écart) ou **linéaire** (au choix).
 - **Ex æquo** (élimination directe simple : perdants d'un même tour) : tous reçoivent la **moyenne arrondie** des points des places couvertes (ex. perdants de quarts = moyenne des places 5 à 8).
 - Un joueur **forfait avant d'avoir joué le moindre match** ne reçoit aucun point.
-- Les points sont figés à la **clôture** du tournoi ; un tournoi peut être rouvert pour correction.
+- Les points sont attribués à la **clôture** du tournoi. Un tournoi clôturé reste **entièrement modifiable** (scores, forfaits, nom, date, groupes, niveau, coefficient) : ses points sont recalculés à chaque correction. Si un score est effacé et que le classement n'est plus complet, le tournoi repasse « en cours ».
 
 ### Classements et saisons
 

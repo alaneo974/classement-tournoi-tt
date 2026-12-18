@@ -72,7 +72,7 @@ export function PoolCard({
   /** poule inférieure : pas de modification du tirage */
   readOnly?: boolean;
 }) {
-  const { name, openScore, data, update, locked, view } = useT();
+  const { name, openScore, data, update, view } = useT();
   const rr = pool.matches.filter((m) => m.phase === 'pool' || m.phase === 'lower_pool');
   // taille de la poule (joueurs connus ou non) d'après le nombre de rencontres n(n-1)/2
   const size = Math.round((1 + Math.sqrt(1 + 8 * rr.length)) / 2);
@@ -80,7 +80,7 @@ export function PoolCard({
   const [choosing, setChoosing] = useState<PoolTie | null>(null);
   const hasPoints = pool.rows.some((r) => r.pointsFor + r.pointsAgainst > 0);
   const swapping = swapFrom !== null && !readOnly;
-  const canPick = !readOnly && (swapping || (!locked && !hasAnyResult(data)));
+  const canPick = !readOnly && (swapping || !hasAnyResult(data));
   const role = (id: string) => (readOnly ? undefined : view.roles[id]);
   return (
     <Card
@@ -149,24 +149,22 @@ export function PoolCard({
             <p className="mt-1">
               {t.remedy === 'barrage' ? 'Un match de départage est ajouté ci-dessous, ou choisissez directement le classement.' : 'Choisissez le classement, saisissez le détail des points des manches, ou faites un tirage au sort.'}
             </p>
-            {!locked && (
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => setChoosing(t)}>
-                  Choisir le classement
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={async () => {
-                    if (await confirmDialog({ title: 'Tirage au sort', message: `Départager ${t.players.map(name).join(', ')} par tirage au sort ?` })) {
-                      await update(drawTie(data, t.key, t.players), 'Égalité tranchée par tirage au sort');
-                    }
-                  }}
-                >
-                  Tirage au sort
-                </Button>
-              </div>
-            )}
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => setChoosing(t)}>
+                Choisir le classement
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={async () => {
+                  if (await confirmDialog({ title: 'Tirage au sort', message: `Départager ${t.players.map(name).join(', ')} par tirage au sort ?` })) {
+                    await update(drawTie(data, t.key, t.players), 'Égalité tranchée par tirage au sort');
+                  }
+                }}
+              >
+                Tirage au sort
+              </Button>
+            </div>
           </Alert>
         </div>
       ))}
@@ -189,9 +187,8 @@ export function PoolCard({
 }
 
 export function PoolsTab() {
-  const { view, data, update, name, locked } = useT();
+  const { view, data, update, name } = useT();
   const [swapFrom, setSwapFrom] = useState<string | null>(null);
-  const canSwap = !locked;
   const scheme = isBarrageScheme(data.config);
   const warnings = scheme ? poolShapeWarnings(data.pools) : [];
 
@@ -199,7 +196,6 @@ export function PoolsTab() {
     !hasAnyResult(data) || (await confirmDialog({ title: 'Modifier les poules ?', message: 'Des scores ont déjà été saisis : ceux des matchs concernés seront ignorés.', danger: true }));
 
   const pick = async (id: string) => {
-    if (!canSwap) return;
     if (!swapFrom) {
       setSwapFrom(id);
       toast(`Choisissez le joueur à échanger avec ${name(id)}, ou la poule où le déplacer`);
@@ -230,7 +226,7 @@ export function PoolsTab() {
 
   return (
     <div className="space-y-4">
-      {!hasAnyResult(data) && !locked && (
+      {!hasAnyResult(data) && (
         <Alert tone="blue">Modification du tirage : touchez un joueur, puis un joueur d’une autre poule pour les échanger, ou « Déplacer ici » sur une autre poule.</Alert>
       )}
       {scheme && view.structure && view.pools.length > 1 && (

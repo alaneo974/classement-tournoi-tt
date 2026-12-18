@@ -65,9 +65,14 @@ export function splitName(text: string): { firstName: string; lastName: string }
   return { firstName: parts[0], lastName: parts.slice(1).join(' ') };
 }
 
+/** Nom comparable : sans accents, sans casse, espaces réduits. */
+export function normalizeName(x: string): string {
+  return x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
 /** Recherche sans accents ni casse, sur « prénom nom » et « nom prénom ». */
 export function matchesPlayer(p: Pick<Player, 'firstName' | 'lastName'>, query: string): boolean {
-  const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const norm = normalizeName;
   const q = norm(query);
   if (!q) return false;
   return norm(`${p.firstName} ${p.lastName}`).includes(q) || norm(`${p.lastName} ${p.firstName}`).includes(q);
@@ -79,4 +84,37 @@ export function playerName(p: Pick<Player, 'firstName' | 'lastName'>): string {
 
 export function newId(): string {
   return crypto.randomUUID();
+}
+
+export interface Duplicates<P> {
+  /** joueurs portant le même prénom (sans tenir compte des accents ni de la casse) */
+  firstNames: P[][];
+  /** joueurs ayant exactement les mêmes prénom et nom : sans doute un doublon */
+  fullNames: P[][];
+}
+
+function groupBy<P>(items: P[], key: (p: P) => string): P[][] {
+  const m = new Map<string, P[]>();
+  for (const p of items) {
+    const k = key(p);
+    if (!k) continue;
+    m.set(k, [...(m.get(k) ?? []), p]);
+  }
+  return [...m.values()].filter((g) => g.length > 1);
+}
+
+/** Prénoms et joueurs en double parmi les joueurs actifs (non archivés). */
+export function findDuplicates<P extends Pick<Player, 'firstName' | 'lastName'> & { archived?: boolean }>(players: P[]): Duplicates<P> {
+  const active = players.filter((p) => !p.archived);
+  return {
+    firstNames: groupBy(active, (p) => normalizeName(p.firstName)),
+    fullNames: groupBy(active, (p) => (normalizeName(p.firstName) || normalizeName(p.lastName) ? `${normalizeName(p.firstName)}|${normalizeName(p.lastName)}` : '')),
+  };
+}
+
+/** Autres joueurs actifs ayant ce prénom. */
+export function sameFirstName<P extends Pick<Player, 'firstName'> & { id?: string; archived?: boolean }>(players: P[], firstName: string, exceptId?: string): P[] {
+  const k = normalizeName(firstName);
+  if (!k) return [];
+  return players.filter((p) => !p.archived && (exceptId === undefined || p.id !== exceptId) && normalizeName(p.firstName) === k);
 }

@@ -13,7 +13,8 @@ export interface TournamentCtx {
   scale?: Scale;
   /** « Smash · Adultes + Jeunes » */
   label: string;
-  locked: boolean;
+  /** tournoi clôturé (il reste entièrement modifiable ; ses points sont recalculés) */
+  finished: boolean;
   /** nom d'un joueur (« Exempt » / « À déterminer » sinon) */
   name: (id: PlayerId | null | undefined) => string;
   update: (next: TournamentData, undoLabel?: string) => Promise<void>;

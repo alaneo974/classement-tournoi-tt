@@ -28,6 +28,11 @@ export function StandingsTab() {
             {i.message}
           </Alert>
         ))}
+      {finished && (
+        <Alert tone="blue">
+          Tournoi clôturé, mais toujours modifiable : scores (onglets Poules, Tableau, Matchs), forfaits, et dans ⚙️ le nom, la date, les groupes, le niveau et le coefficient. Les points sont recalculés à chaque correction.
+        </Alert>
+      )}
       {rows && (
         <Card title={finished ? 'Classement final' : 'Classement final (points à valider)'}>
           <ol className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -70,7 +75,7 @@ export function StandingsTab() {
                 if (ok) await reopenTournament(rec.id);
               }}
             >
-              Rouvrir pour corriger
+              Rouvrir (retirer les points des classements)
             </Button>
           )}
         </Card>
