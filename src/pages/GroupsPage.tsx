@@ -1,137 +1,114 @@
 import { useState } from 'react';
+import { PlayerPicker } from '../components/PlayerPicker';
 import { useGroups, usePlayers } from '../data/hooks';
-import { addGroup, deleteGroup, moveGroup, updateGroup } from '../data/repo';
-import { LEVEL_SUGGESTIONS, type Group } from '../domain/types';
-import { effectiveRange, pointsForPlace, validateScales, type Curve } from '../engine/points';
+import { addGroup, deleteGroup, moveGroup, setGroupMembers, updateGroup, type NewPlayerName } from '../data/repo';
+import type { Group, Player } from '../domain/types';
 import { confirmDialog, toast } from '../ui/dialogs';
-import { Alert, Badge, Button, Card, Empty, Fab, Field, Input, Modal, PageHeader, Segmented } from '../ui/kit';
+import { Badge, Button, Card, Empty, Fab, Field, Input, Modal, PageHeader } from '../ui/kit';
 
-type Draft = Omit<Group, 'id' | 'order'>;
-
-const PRESETS: Draft[] = [
-  { name: 'Adultes compétiteurs', levelName: 'Smash', maxPoints: 1000, minPoints: 400, coefficient: 1, curve: 'wtt' },
-  { name: 'Jeunes compétiteurs', levelName: 'Finals', maxPoints: 380, minPoints: 200, coefficient: 1, curve: 'wtt' },
-  { name: 'Adultes loisirs', levelName: 'Champions', maxPoints: 190, minPoints: 100, coefficient: 1, curve: 'wtt' },
-  { name: 'Jeunes loisirs', levelName: 'Star Contender', maxPoints: 95, minPoints: 50, coefficient: 1, curve: 'wtt' },
-  { name: 'Jeunes groupe 1', levelName: 'Contender', maxPoints: 48, minPoints: 25, coefficient: 1, curve: 'wtt' },
-  { name: 'Jeunes groupe 2', levelName: 'Feeder', maxPoints: 24, minPoints: 10, coefficient: 1, curve: 'wtt' },
-];
-
-function suggestDraft(groups: Group[]): Draft {
-  const last = groups[groups.length - 1];
-  if (!last) return { ...PRESETS[0], name: '' };
-  const max = Math.max(1, effectiveRange(last).min - 1);
-  return { name: '', levelName: LEVEL_SUGGESTIONS[groups.length] ?? '', maxPoints: max, minPoints: Math.max(0, Math.round(max / 2)), coefficient: 1, curve: 'wtt' };
+interface Draft {
+  id?: string;
+  name: string;
+  memberIds: string[];
+  newPlayers: NewPlayerName[];
 }
 
-function GroupForm({ draft, onChange }: { draft: Draft; onChange: (d: Draft) => void }) {
-  const num = (v: string) => (v === '' ? NaN : Number(v.replace(',', '.')));
-  const eff = effectiveRange(draft);
+const NONE: Player[] = [];
+const byName = (a: Player, b: Player) => a.lastName.localeCompare(b.lastName, 'fr') || a.firstName.localeCompare(b.firstName, 'fr');
+
+function GroupEditor({ draft, onChange, players, groups }: { draft: Draft; onChange: (d: Draft) => void; players: Player[]; groups: Group[] }) {
+  const members = players.filter((p) => draft.memberIds.includes(p.id)).sort(byName);
+  const count = members.length + draft.newPlayers.length;
+  const gnames = (p: Player) =>
+    groups
+      .filter((g) => g.id !== draft.id && p.groupIds.includes(g.id))
+      .map((g) => g.name)
+      .join(', ');
   return (
     <div className="space-y-4">
       <Field label="Nom du groupe">
-        <Input value={draft.name} onChange={(e) => onChange({ ...draft, name: e.target.value })} placeholder="ex. Adultes compétiteurs" autoFocus />
+        <Input value={draft.name} onChange={(e) => onChange({ ...draft, name: e.target.value })} placeholder="ex. Adultes compétiteurs" autoFocus={!draft.id} />
       </Field>
-      <Field label="Nom du niveau de tournoi" hint="Façon WTT : Smash, Finals, Champions, Star Contender…">
-        <Input value={draft.levelName} list="levels" onChange={(e) => onChange({ ...draft, levelName: e.target.value })} />
-        <datalist id="levels">
-          {LEVEL_SUGGESTIONS.map((l) => (
-            <option key={l} value={l} />
-          ))}
-        </datalist>
+      <Field label={`Joueurs du groupe (${count})`}>
+        <div className="space-y-2">
+          <PlayerPicker
+            players={players}
+            exclude={new Set(draft.memberIds)}
+            pending={draft.newPlayers}
+            hint={gnames}
+            onPick={(id) => onChange({ ...draft, memberIds: [...draft.memberIds, id] })}
+            onCreate={(n) => onChange({ ...draft, newPlayers: [...draft.newPlayers, n] })}
+          />
+          {count === 0 ? (
+            <p className="text-sm text-slate-500">Aucun joueur. Recherchez un joueur du club ou tapez le nom d’un nouveau joueur.</p>
+          ) : (
+            <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+              {draft.newPlayers.map((n, i) => (
+                <li key={`new-${i}`} className="flex min-h-12 items-center gap-2 px-3">
+                  <span className="min-w-0 flex-1 truncate">
+                    {n.lastName.toUpperCase()} {n.firstName}
+                  </span>
+                  <Badge tone="green">nouveau</Badge>
+                  <Button size="sm" variant="ghost" aria-label={`Retirer ${n.firstName} ${n.lastName}`} onClick={() => onChange({ ...draft, newPlayers: draft.newPlayers.filter((_, k) => k !== i) })}>
+                    ✕
+                  </Button>
+                </li>
+              ))}
+              {members.map((p) => (
+                <li key={p.id} className="flex min-h-12 items-center gap-2 px-3">
+                  <span className="min-w-0 flex-1 truncate">
+                    {p.lastName.toUpperCase()} {p.firstName}
+                  </span>
+                  <Button size="sm" variant="ghost" aria-label={`Retirer ${p.firstName} ${p.lastName}`} onClick={() => onChange({ ...draft, memberIds: draft.memberIds.filter((x) => x !== p.id) })}>
+                    ✕
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Points du 1er (max)">
-          <Input type="number" inputMode="numeric" min={0} value={Number.isNaN(draft.maxPoints) ? '' : draft.maxPoints} onChange={(e) => onChange({ ...draft, maxPoints: num(e.target.value) })} />
-        </Field>
-        <Field label="Points du dernier (min)">
-          <Input type="number" inputMode="numeric" min={0} value={Number.isNaN(draft.minPoints) ? '' : draft.minPoints} onChange={(e) => onChange({ ...draft, minPoints: num(e.target.value) })} />
-        </Field>
-      </div>
-      <Field label="Coefficient" hint={`Points réellement attribués : ${eff.max} → ${eff.min}`}>
-        <Input type="number" inputMode="decimal" step="0.1" min={0.1} value={Number.isNaN(draft.coefficient) ? '' : draft.coefficient} onChange={(e) => onChange({ ...draft, coefficient: num(e.target.value) })} />
-      </Field>
-      <Field label="Répartition des points entre les places">
-        <Segmented<Curve>
-          value={draft.curve}
-          onChange={(curve) => onChange({ ...draft, curve })}
-          options={[
-            { value: 'wtt', label: 'Dégressive (WTT)' },
-            { value: 'linear', label: 'Linéaire' },
-          ]}
-        />
-      </Field>
-      {draft.maxPoints >= draft.minPoints && (
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Exemple pour 8 joueurs : {Array.from({ length: 8 }, (_, i) => pointsForPlace(i + 1, 8, draft)).join(' · ')}
-        </p>
-      )}
     </div>
   );
 }
 
 export function GroupsPage() {
   const groups = useGroups();
-  const players = usePlayers();
-  const [editing, setEditing] = useState<{ id?: string; draft: Draft } | null>(null);
+  const players = usePlayers() ?? NONE;
+  const [editing, setEditing] = useState<Draft | null>(null);
 
   if (!groups) return null;
-  const issues = validateScales(groups);
+  const active = players.filter((p) => !p.archived);
+  const membersOf = (id: string) => active.filter((p) => p.groupIds.includes(id));
 
   const save = async () => {
     if (!editing) return;
-    const d = editing.draft;
-    if (!d.name.trim()) return toast('Le nom est obligatoire', 'error');
-    if (!(d.maxPoints >= d.minPoints) || d.minPoints < 0 || !(d.coefficient > 0)) return toast('Barème invalide', 'error');
-    if (editing.id) await updateGroup(editing.id, { ...d, name: d.name.trim() });
-    else await addGroup({ ...d, name: d.name.trim() });
+    const name = editing.name.trim();
+    if (!name) return toast('Le nom est obligatoire', 'error');
+    let id = editing.id;
+    if (id) await updateGroup(id, { name });
+    else id = (await addGroup(name)).id;
+    await setGroupMembers(id, editing.memberIds, editing.newPlayers);
+    toast(editing.id ? 'Groupe modifié' : 'Groupe créé');
     setEditing(null);
   };
 
+  const open = (g?: Group) => setEditing(g ? { id: g.id, name: g.name, memberIds: membersOf(g.id).map((p) => p.id), newPlayers: [] } : { name: '', memberIds: [], newPlayers: [] });
+
   return (
     <>
-      <PageHeader title="Groupes et niveaux" />
+      <PageHeader title="Groupes" />
       <div className="space-y-3">
-        <p className="text-sm text-slate-500 dark:text-slate-400">Du plus fort (en haut) au plus faible. Les plages de points peuvent se chevaucher d’un groupe à l’autre.</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Les groupes du club, du plus fort (en haut) au plus faible. Les points des tournois dépendent du niveau du tournoi (onglet Niveaux), pas du groupe.
+        </p>
 
-        {issues.length > 0 && (
-          <Alert tone="red">
-            <ul className="list-disc space-y-1 pl-4">
-              {issues.map((i, k) => (
-                <li key={k}>{i.message}</li>
-              ))}
-            </ul>
-          </Alert>
-        )}
-
-        {groups.length === 0 && (
-          <Empty
-            action={
-              <div className="flex flex-col gap-2">
-                <Button
-                  onClick={async () => {
-                    for (const p of PRESETS) await addGroup(p);
-                    toast('6 groupes créés : ajustez-les si besoin');
-                  }}
-                >
-                  Créer les groupes types
-                </Button>
-                <Button variant="secondary" onClick={() => setEditing({ draft: suggestDraft(groups) })}>
-                  Créer un groupe
-                </Button>
-              </div>
-            }
-          >
-            Aucun groupe. Créez vos groupes (un groupe = un niveau de tournoi).
-          </Empty>
-        )}
+        {groups.length === 0 && <Empty action={<Button onClick={() => open()}>Créer un groupe</Button>}>Aucun groupe. Créez les groupes du club et ajoutez-y vos joueurs.</Empty>}
 
         {groups.map((g, i) => {
-          const eff = effectiveRange(g);
-          const count = players?.filter((p) => !p.archived && p.groupIds.includes(g.id)).length ?? 0;
-          const bad = issues.some((x) => x.groupId === g.id);
+          const members = membersOf(g.id).sort(byName);
           return (
-            <Card key={g.id} className={bad ? 'border-red-500 dark:border-red-500' : ''}>
+            <Card key={g.id}>
               <div className="flex items-start gap-3">
                 <div className="flex flex-col gap-1">
                   <Button size="sm" variant="ghost" aria-label={`Monter ${g.name}`} disabled={i === 0} onClick={() => moveGroup(g.id, -1)}>
@@ -141,20 +118,17 @@ export function GroupsPage() {
                     ▼
                   </Button>
                 </div>
-                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEditing({ id: g.id, draft: { ...g } })}>
+                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => open(g)}>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-bold text-slate-400">#{i + 1}</span>
                     <span className="text-lg font-bold">{g.name}</span>
-                  </div>
-                  <div className="mt-1 flex flex-wrap gap-2">
-                    {g.levelName && <Badge tone="brand">{g.levelName}</Badge>}
-                    <Badge>
-                      {eff.max} → {eff.min} pts
+                    <Badge tone="green">
+                      {members.length} joueur{members.length > 1 ? 's' : ''}
                     </Badge>
-                    {g.coefficient !== 1 && <Badge tone="blue">coef {g.coefficient}</Badge>}
-                    <Badge>{g.curve === 'wtt' ? 'dégressive' : 'linéaire'}</Badge>
-                    <Badge tone="green">{count} joueur{count > 1 ? 's' : ''}</Badge>
                   </div>
+                  <p className="mt-1 line-clamp-2 text-sm text-slate-500 dark:text-slate-400">
+                    {members.length === 0 ? 'Aucun joueur' : members.map((p) => `${p.firstName} ${p.lastName}`.trim()).join(', ')}
+                  </p>
                 </button>
               </div>
             </Card>
@@ -162,9 +136,7 @@ export function GroupsPage() {
         })}
       </div>
 
-      {groups.length > 0 && (
-        <Fab onClick={() => setEditing({ draft: suggestDraft(groups) })}>+ Groupe</Fab>
-      )}
+      {groups.length > 0 && <Fab onClick={() => open()}>+ Groupe</Fab>}
 
       <Modal
         open={!!editing}
@@ -195,7 +167,7 @@ export function GroupsPage() {
           </>
         }
       >
-        {editing && <GroupForm draft={editing.draft} onChange={(draft) => setEditing({ ...editing, draft })} />}
+        {editing && <GroupEditor draft={editing} onChange={setEditing} players={players} groups={groups} />}
       </Modal>
     </>
   );

@@ -213,14 +213,14 @@ function ClassPools({ pools }: { pools: PoolView[] }) {
 }
 
 export function BracketTab() {
-  const { view, data, update, name, locked } = useT();
+  const { view, data, update, name } = useT();
   const st = view.structure;
   const [moving, setMoving] = useState(false);
   const [from, setFrom] = useState<PlayerId | null>(null);
   const unknown = (ms: MatchView[]) => ms.every((m) => m.a === undefined || m.b === undefined || m.a === null || m.b === null);
   const poolsPending = view.pools.length > 0 && !view.pools.every((p) => p.resolved);
   const cands = bracketSwapCandidates(view);
-  const canMove = !locked && cands.upper.length + cands.lower.length >= 2;
+  const canMove = cands.upper.length + cands.lower.length >= 2;
   const tierPools = (tier: 'upper' | 'lower') => view.classPools.filter((p) => (p.tier ?? 'upper') === tier);
 
   const swapFor = (tier: 'upper' | 'lower'): SwapMode | null =>

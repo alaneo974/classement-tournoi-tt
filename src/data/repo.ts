@@ -1,5 +1,6 @@
 import type { CsvPlayerRow } from '../domain/csv';
-import { newId, type Club, type Group, type Player, type Season } from '../domain/types';
+import { defaultLevels } from '../domain/migration';
+import { DEFAULT_LEVELS, newId, type Club, type Group, type Player, type Season, type TournamentLevel } from '../domain/types';
 import { db, getClub } from './db';
 
 const now = () => new Date().toISOString();
@@ -9,9 +10,10 @@ const today = () => now().slice(0, 10);
 
 export async function createClub(name: string): Promise<void> {
   const season: Season = { id: newId(), name: `Saison ${seasonLabel(new Date())}`, startDate: today(), archived: false };
-  await db.transaction('rw', db.meta, db.seasons, async () => {
+  await db.transaction('rw', db.meta, db.seasons, db.levels, async () => {
     await db.seasons.add(season);
     await db.meta.put({ key: 'club', value: { name: name.trim(), createdAt: now(), currentSeasonId: season.id } satisfies Club });
+    if ((await db.levels.count()) === 0) await db.levels.bulkAdd(defaultLevels());
   });
 }
 
@@ -72,11 +74,9 @@ export async function resetSeason(seasonId: string): Promise<number> {
 
 // ---------- Groupes ----------
 
-export const DEFAULT_GROUP_SCALE = { coefficient: 1, curve: 'wtt' as const };
-
-export async function addGroup(input: Omit<Group, 'id' | 'order'>): Promise<Group> {
+export async function addGroup(name: string): Promise<Group> {
   const count = await db.groups.count();
-  const g: Group = { ...input, id: newId(), order: count };
+  const g: Group = { id: newId(), name: name.trim(), order: count };
   await db.groups.add(g);
   return g;
 }
@@ -102,7 +102,7 @@ export async function moveGroup(id: string, delta: -1 | 1): Promise<void> {
 }
 
 export async function deleteGroup(id: string): Promise<void> {
-  const used = await db.tournaments.where('groupId').equals(id).count();
+  const used = await db.tournaments.where('groupIds').equals(id).count();
   if (used > 0) throw new Error('Ce groupe a des tournois : il ne peut pas être supprimé.');
   await db.transaction('rw', db.groups, db.players, async () => {
     await db.groups.delete(id);
@@ -110,6 +110,88 @@ export async function deleteGroup(id: string): Promise<void> {
     await Promise.all(players.map((p) => db.players.update(p.id, { groupIds: p.groupIds.filter((g) => g !== id) })));
     const rest = await listGroups();
     await Promise.all(rest.map((g, order) => db.groups.update(g.id, { order })));
+  });
+}
+
+export interface NewPlayerName {
+  firstName: string;
+  lastName: string;
+}
+
+/**
+ * Fixe les membres d'un groupe : ajoute les joueurs choisis, retire les autres,
+ * et crée les nouveaux joueurs (directement membres du groupe).
+ */
+export async function setGroupMembers(groupId: string, playerIds: string[], newPlayers: NewPlayerName[] = []): Promise<void> {
+  const keep = new Set(playerIds);
+  await db.transaction('rw', db.players, async () => {
+    const all = await db.players.toArray();
+    for (const p of all) {
+      const has = p.groupIds.includes(groupId);
+      if (keep.has(p.id) && (!has || p.archived)) await db.players.update(p.id, { groupIds: has ? p.groupIds : [...p.groupIds, groupId], archived: false });
+      else if (!keep.has(p.id) && has) await db.players.update(p.id, { groupIds: p.groupIds.filter((g) => g !== groupId) });
+    }
+    for (const n of newPlayers) await addPlayer({ ...n, groupIds: [groupId] });
+  });
+}
+
+/** Ajoute des joueurs existants à des groupes (sans les retirer d'ailleurs). */
+export async function addPlayersToGroups(playerIds: string[], groupIds: string[]): Promise<void> {
+  await db.transaction('rw', db.players, async () => {
+    for (const id of playerIds) {
+      const p = await db.players.get(id);
+      if (!p) continue;
+      const next = [...new Set([...p.groupIds, ...groupIds])];
+      if (next.length !== p.groupIds.length || p.archived) await db.players.update(id, { groupIds: next, archived: false });
+    }
+  });
+}
+
+// ---------- Niveaux de tournoi ----------
+
+export async function listLevels(): Promise<TournamentLevel[]> {
+  return db.levels.orderBy('order').toArray();
+}
+
+export async function addLevel(input: Omit<TournamentLevel, 'id' | 'order'>): Promise<TournamentLevel> {
+  const count = await db.levels.count();
+  const l: TournamentLevel = { ...input, name: input.name.trim(), id: newId(), order: count };
+  await db.levels.add(l);
+  return l;
+}
+
+export async function updateLevel(id: string, patch: Partial<Omit<TournamentLevel, 'id'>>): Promise<void> {
+  await db.levels.update(id, patch);
+}
+
+export async function moveLevel(id: string, delta: -1 | 1): Promise<void> {
+  await db.transaction('rw', db.levels, async () => {
+    const levels = await listLevels();
+    const i = levels.findIndex((l) => l.id === id);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= levels.length) return;
+    [levels[i], levels[j]] = [levels[j], levels[i]];
+    await Promise.all(levels.map((l, order) => db.levels.update(l.id, { order })));
+  });
+}
+
+export async function deleteLevel(id: string): Promise<void> {
+  const used = await db.tournaments.where('levelId').equals(id).count();
+  if (used > 0) throw new Error('Des tournois utilisent ce niveau : il ne peut pas être supprimé.');
+  await db.transaction('rw', db.levels, async () => {
+    await db.levels.delete(id);
+    const rest = await listLevels();
+    await Promise.all(rest.map((l, order) => db.levels.update(l.id, { order })));
+  });
+}
+
+/** Recrée les niveaux de base manquants (Smash, Champions, Star Contender, Contender, Feeder). */
+export async function restoreDefaultLevels(): Promise<number> {
+  return db.transaction('rw', db.levels, async () => {
+    const levels = await listLevels();
+    const missing = DEFAULT_LEVELS.filter((d) => !levels.some((l) => l.name.toLowerCase() === d.name.toLowerCase()));
+    for (const d of missing) await addLevel(d);
+    return missing.length;
   });
 }
 

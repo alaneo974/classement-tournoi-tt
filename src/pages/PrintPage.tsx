@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { ReactNode } from 'react';
 import { db } from '../data/db';
-import { useClub, useGroups, usePlayers, useSeasons, useTournaments } from '../data/hooks';
+import { useClub, useGroups, useLevels, usePlayers, useSeasons, useTournaments } from '../data/hooks';
+import { tournamentLabel } from '../domain/tournament';
 import { computeRanking } from '../domain/rankings';
 import { playerName } from '../domain/types';
 import { barrageRanks, computeView, directCount, formatLabel, layoutOf, poolNote, resultText, roundRobinPairs, sideText, type MatchView, type PoolView, type TournamentData, type TournamentView } from '../engine';
@@ -177,13 +178,13 @@ function BracketSheet({ matches, name }: { matches: MatchView[]; name: (id: stri
 function TournamentPrint({ id, what }: { id: string; what: string }) {
   const rec = useLiveQuery(() => db.tournaments.get(id), [id]);
   const groups = useGroups() ?? [];
+  const levels = useLevels() ?? [];
   if (!rec) return null;
   const data = rec.data as TournamentData;
   const view = computeView(data);
   const names = new Map(data.entrants.map((e) => [e.id, e.name]));
   const name = (pid: string | null | undefined) => (pid === null ? 'Exempt' : pid ? (names.get(pid) ?? '?') : '');
-  const group = groups.find((g) => g.id === rec.groupId);
-  const subtitle = `${new Date(`${rec.date}T12:00:00`).toLocaleDateString('fr-FR')} · ${group?.name ?? ''} · ${data.entrants.length} joueurs`;
+  const subtitle = `${new Date(`${rec.date}T12:00:00`).toLocaleDateString('fr-FR')} · ${tournamentLabel(rec, groups, levels)} · ${data.entrants.length} joueurs`;
   if (what === 'poules')
     return (
       <Sheet title={`${rec.name} – Feuilles de poules`} subtitle={subtitle}>
@@ -281,7 +282,7 @@ function RankingPrint({ seasonId, groupId }: { seasonId?: string; groupId?: stri
   const groups = useGroups();
   if (!club || !tournaments || !seasons || !players || !groups) return null;
   const sid = seasonId || club.currentSeasonId!;
-  const rows = computeRanking(tournaments, seasons, sid, groupId ? { groupId } : {});
+  const rows = computeRanking(tournaments, seasons, sid, groupId ? { groupId, members: players.filter((p) => p.groupIds.includes(groupId)).map((p) => p.id) } : {});
   const names = new Map(players.map((p) => [p.id, playerName(p)]));
   const season = seasons.find((s) => s.id === sid);
   return (

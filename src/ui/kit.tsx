@@ -110,14 +110,26 @@ export function Modal({ open, onClose, title, children, footer }: { open: boolea
     if (!d) return;
     if (open && !d.open) {
       d.showModal();
-      requestAnimationFrame(() => d.querySelector<HTMLElement>('[data-autofocus]')?.focus());
+      // le contenu est déjà rendu : on place le curseur tout de suite, puis on vérifie à l'image suivante
+      // (showModal peut donner le focus au bouton Fermer, le premier élément focusable)
+      const focus = () => {
+        const el = d.querySelector<HTMLElement>('[data-autofocus]');
+        if (el && document.activeElement !== el) el.focus();
+      };
+      focus();
+      requestAnimationFrame(focus);
+      setTimeout(focus, 50);
     }
     if (!open && d.open) d.close();
   }, [open]);
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      // l'événement « close » peut arriver en retard : s'il concerne une fermeture précédente
+      // alors que la fenêtre a été rouverte entre-temps, on l'ignore
+      onClose={(e) => {
+        if (!e.currentTarget.open) onClose();
+      }}
       onCancel={(e) => {
         e.preventDefault();
         onClose();

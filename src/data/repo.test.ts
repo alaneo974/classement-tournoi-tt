@@ -1,13 +1,31 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, getClub } from './db';
-import { addGroup, addPlayer, changePlayerGroup, createClub, createSeason, deleteGroup, importPlayers, listGroups, moveGroup, nextSeasonName, resetSeason, resetSeasonPoints } from './repo';
+import {
+  addGroup,
+  addLevel,
+  addPlayer,
+  addPlayersToGroups,
+  changePlayerGroup,
+  createClub,
+  createSeason,
+  deleteGroup,
+  deleteLevel,
+  importPlayers,
+  listGroups,
+  listLevels,
+  moveGroup,
+  nextSeasonName,
+  resetSeason,
+  resetSeasonPoints,
+  restoreDefaultLevels,
+  setGroupMembers,
+} from './repo';
 
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
 });
 
-const grp = (name: string, maxPoints: number, minPoints: number) => ({ name, levelName: name, maxPoints, minPoints, coefficient: 1, curve: 'wtt' as const });
 
 describe('stockage local', () => {
   it('crée le club avec une saison courante', async () => {
@@ -41,7 +59,7 @@ describe('stockage local', () => {
     await createClub('C');
     const first = (await getClub())!.currentSeasonId!;
     const s2 = await createSeason('S2', false);
-    await db.tournaments.add({ id: 't', name: 't', date: '2026-01-01', seasonId: s2.id, groupId: 'g', status: 'finished', data: {}, createdAt: '2026-01-01' });
+    await db.tournaments.add({ id: 't', name: 't', date: '2026-01-01', seasonId: s2.id, groupIds: ['g'], levelId: 'l', coefficient: 1, status: 'finished', data: {}, createdAt: '2026-01-01' });
     await resetSeasonPoints(s2.id);
     const after = (await db.seasons.get(s2.id))!;
     expect(after.pointsResetAt).toBeTruthy();
@@ -54,8 +72,8 @@ describe('stockage local', () => {
   });
 
   it('ordonne et supprime les groupes', async () => {
-    const a = await addGroup(grp('A', 1000, 300));
-    const b = await addGroup(grp('B', 500, 100));
+    const a = await addGroup('A');
+    const b = await addGroup('B');
     expect((await listGroups()).map((g) => g.id)).toEqual([a.id, b.id]);
     await moveGroup(b.id, -1);
     expect((await listGroups()).map((g) => g.id)).toEqual([b.id, a.id]);
@@ -67,8 +85,8 @@ describe('stockage local', () => {
   });
 
   it('importe des joueurs sans doublon et change de groupe', async () => {
-    const a = await addGroup(grp('A', 1000, 600));
-    const b = await addGroup(grp('B', 500, 100));
+    const a = await addGroup('A');
+    const b = await addGroup('B');
     const r1 = await importPlayers([{ line: 1, firstName: 'Jean', lastName: 'Dupont', groupIds: [b.id] }]);
     const r2 = await importPlayers([{ line: 1, firstName: 'jean', lastName: 'dupont', groupIds: [a.id] }]);
     expect(r1).toEqual({ added: 1, updated: 0 });
@@ -78,5 +96,42 @@ describe('stockage local', () => {
     await changePlayerGroup(p.id, 'remove', a.id);
     await changePlayerGroup(p.id, 'move', b.id, a.id);
     expect((await db.players.get(p.id))!.groupIds).toEqual([a.id]);
+  });
+
+  it('crée le club avec les 5 niveaux WTT', async () => {
+    await createClub('C');
+    const levels = await listLevels();
+    expect(levels.map((l) => [l.name, l.maxPoints, l.minPoints])).toEqual([
+      ['Smash', 2048, 256],
+      ['Champions', 1024, 128],
+      ['Star Contender', 512, 64],
+      ['Contender', 256, 32],
+      ['Feeder', 128, 16],
+    ]);
+    expect(await restoreDefaultLevels()).toBe(0);
+    await deleteLevel(levels[0].id);
+    expect(await restoreDefaultLevels()).toBe(1);
+  });
+
+  it('niveau personnalisé, non supprimable s’il est utilisé', async () => {
+    const l = await addLevel({ name: ' Interne ', maxPoints: 50, minPoints: 5, curve: 'linear' });
+    expect(l.name).toBe('Interne');
+    await db.tournaments.add({ id: 't', name: 't', date: '2026-01-01', seasonId: 's', groupIds: [], levelId: l.id, coefficient: 1, status: 'draft', data: {}, createdAt: '2026-01-01' });
+    await expect(deleteLevel(l.id)).rejects.toThrow();
+  });
+
+  it('fixe les membres d’un groupe et crée les nouveaux joueurs', async () => {
+    const a = await addGroup('A');
+    const b = await addGroup('B');
+    const p1 = await addPlayer({ firstName: 'Un', lastName: 'X', groupIds: [a.id, b.id] });
+    const p2 = await addPlayer({ firstName: 'Deux', lastName: 'Y', groupIds: [] });
+    await setGroupMembers(a.id, [p2.id], [{ firstName: 'Trois', lastName: 'Z' }]);
+    expect((await db.players.get(p1.id))!.groupIds).toEqual([b.id]);
+    expect((await db.players.get(p2.id))!.groupIds).toEqual([a.id]);
+    const p3 = (await db.players.where('lastName').equals('Z').first())!;
+    expect(p3.groupIds).toEqual([a.id]);
+    await addPlayersToGroups([p2.id], [a.id, b.id]);
+    expect((await db.players.get(p2.id))!.groupIds).toEqual([a.id, b.id]);
+    await expect(deleteGroup(a.id)).resolves.toBeUndefined();
   });
 });

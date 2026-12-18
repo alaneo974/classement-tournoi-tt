@@ -22,7 +22,7 @@ import { Alert, Button, Modal } from '../../ui/kit';
 import { useT } from './shared';
 
 export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () => void }) {
-  const { data, view, name, update, locked } = useT();
+  const { data, view, name, update, finished } = useT();
   const w = setsToWin(match.bestOf);
   const winnerOnly = winnerOnlyPhase(match.phase);
   const [detail, setDetail] = useState(!winnerOnly && !!data.config.poolSetDetail);
@@ -104,7 +104,7 @@ export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () 
           <div className="rounded-xl bg-slate-100 p-2 text-lg font-bold dark:bg-slate-800">{name(a)}</div>
           <div className="rounded-xl bg-slate-100 p-2 text-lg font-bold dark:bg-slate-800">{name(b)}</div>
         </div>
-        {locked && <Alert>Tournoi clôturé : rouvrez-le pour modifier un score.</Alert>}
+        {finished && <Alert tone="blue">Tournoi clôturé : la correction est possible, les points seront recalculés.</Alert>}
         {match.stale && <Alert tone="red">Un score saisi ({resultText(match.stale)}) concerne d’autres joueurs : il est ignoré.</Alert>}
         {winnerOnly ? (
           <>
@@ -114,7 +114,6 @@ export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () 
                 <Button
                   key={p}
                   size="lg"
-                  disabled={locked}
                   className="min-h-20 text-lg leading-tight"
                   variant={match.status === 'done' && match.winner === p ? 'success' : 'primary'}
                   onClick={() => submit(p === a ? 1 : 0, p === b ? 1 : 0, undefined, true)}
@@ -130,14 +129,14 @@ export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () 
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-2">
                 {scores.map(([x, y]) => (
-                  <Button key={`${x}-${y}`} size="lg" disabled={locked} className="min-h-16 text-2xl tabular-nums" variant={match.result?.setsA === x && match.result?.setsB === y ? 'success' : 'primary'} onClick={() => submit(x, y)}>
+                  <Button key={`${x}-${y}`} size="lg" className="min-h-16 text-2xl tabular-nums" variant={match.result?.setsA === x && match.result?.setsB === y ? 'success' : 'primary'} onClick={() => submit(x, y)}>
                     {x}-{y}
                   </Button>
                 ))}
               </div>
               <div className="grid gap-2">
                 {bScores.map(([x, y]) => (
-                  <Button key={`${x}-${y}`} size="lg" disabled={locked} className="min-h-16 text-2xl tabular-nums" variant={match.result?.setsA === x && match.result?.setsB === y ? 'success' : 'primary'} onClick={() => submit(x, y)}>
+                  <Button key={`${x}-${y}`} size="lg" className="min-h-16 text-2xl tabular-nums" variant={match.result?.setsA === x && match.result?.setsB === y ? 'success' : 'primary'} onClick={() => submit(x, y)}>
                     {x}-{y}
                   </Button>
                 ))}
@@ -178,73 +177,71 @@ export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () 
               <Button variant="secondary" onClick={() => setDetail(false)}>
                 Retour
               </Button>
-              <Button className="flex-1" disabled={locked} onClick={submitDetail}>
+              <Button className="flex-1"  onClick={submitDetail}>
                 Valider
               </Button>
             </div>
           </>
         )}
         {error && <Alert tone="red">{error}</Alert>}
-        {!locked && (
-          <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-800">
-            {match.status === 'ready' && (
-              <Button
-                variant="secondary"
-                className="w-full"
-                onClick={async () => {
-                  const used = new Set([...Object.values(data.live).map((l) => l.table), ...(data.friendlies ?? []).filter((f) => f.endedAt === undefined).map((f) => f.table)]);
-                  const table = Array.from({ length: Math.max(1, data.config.tables) }, (_, i) => i + 1).find((t) => !used.has(t));
-                  if (!table) return toast('Toutes les tables sont occupées', 'error');
-                  await update(startMatch(data, match.id, table));
-                  onClose();
-                }}
-              >
-                Lancer sur une table libre
-              </Button>
+        <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+          {match.status === 'ready' && !finished && (
+            <Button
+              variant="secondary"
+              className="w-full"
+              onClick={async () => {
+                const used = new Set([...Object.values(data.live).map((l) => l.table), ...(data.friendlies ?? []).filter((f) => f.endedAt === undefined).map((f) => f.table)]);
+                const table = Array.from({ length: Math.max(1, data.config.tables) }, (_, i) => i + 1).find((t) => !used.has(t));
+                if (!table) return toast('Toutes les tables sont occupées', 'error');
+                await update(startMatch(data, match.id, table));
+                onClose();
+              }}
+            >
+              Lancer sur une table libre
+            </Button>
+          )}
+          {match.status === 'live' && (
+            <Button
+              variant="secondary"
+              className="w-full"
+              onClick={async () => {
+                await update(stopMatch(data, match.id));
+                onClose();
+              }}
+            >
+              Remettre en attente (libérer la table {match.live?.table})
+            </Button>
+          )}
+          {editing && (
+            <Button
+              variant="secondary"
+              className="w-full"
+              onClick={async () => {
+                let next = clearResult(data, match.id);
+                const after = computeView(next);
+                const invalid = after.matches.filter((m) => m.stale && !m.result);
+                if (invalid.length) {
+                  const ok = await confirmDialog({ title: 'Effacer ce score ?', message: `${invalid.length} match(s) déjà joué(s) en dépendent et seront annulés.`, danger: true, confirmLabel: 'Effacer' });
+                  if (!ok) return;
+                  next = purgeStale(next, after);
+                }
+                await update(next, 'Score effacé');
+                onClose();
+              }}
+            >
+              Effacer le score
+            </Button>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            {[a, b].map((p) =>
+              p in data.withdrawn ? null : (
+                <Button key={p} size="sm" variant="ghost" className="text-red-600 dark:text-red-400" onClick={() => forfeit(p)}>
+                  Forfait / abandon de {name(p)}
+                </Button>
+              ),
             )}
-            {match.status === 'live' && (
-              <Button
-                variant="secondary"
-                className="w-full"
-                onClick={async () => {
-                  await update(stopMatch(data, match.id));
-                  onClose();
-                }}
-              >
-                Remettre en attente (libérer la table {match.live?.table})
-              </Button>
-            )}
-            {editing && (
-              <Button
-                variant="secondary"
-                className="w-full"
-                onClick={async () => {
-                  let next = clearResult(data, match.id);
-                  const after = computeView(next);
-                  const invalid = after.matches.filter((m) => m.stale && !m.result);
-                  if (invalid.length) {
-                    const ok = await confirmDialog({ title: 'Effacer ce score ?', message: `${invalid.length} match(s) déjà joué(s) en dépendent et seront annulés.`, danger: true, confirmLabel: 'Effacer' });
-                    if (!ok) return;
-                    next = purgeStale(next, after);
-                  }
-                  await update(next, 'Score effacé');
-                  onClose();
-                }}
-              >
-                Effacer le score
-              </Button>
-            )}
-            <div className="grid grid-cols-2 gap-2">
-              {[a, b].map((p) =>
-                p in data.withdrawn ? null : (
-                  <Button key={p} size="sm" variant="ghost" className="text-red-600 dark:text-red-400" onClick={() => forfeit(p)}>
-                    Forfait / abandon de {name(p)}
-                  </Button>
-                ),
-              )}
-            </div>
           </div>
-        )}
+        </div>
       </div>
     </Modal>
   );

@@ -96,7 +96,7 @@ function PoolRankings() {
 }
 
 export function QueueTab() {
-  const { data, view, update, openScore, locked, name } = useT();
+  const { data, view, update, openScore, finished, name } = useT();
   const queue = useMemo(
     () => buildQueue(view, data.config.tables, { players: data.entrants.map((e) => e.id), friendlies: data.friendlies, withdrawn: data.withdrawn }),
     [view, data.config.tables, data.entrants, data.friendlies, data.withdrawn],
@@ -132,7 +132,7 @@ export function QueueTab() {
 
   return (
     <div className="space-y-4">
-      {next && !locked && (
+      {next && !finished && (
         <section aria-live="polite" className="rounded-2xl border-2 border-brand-600 bg-brand-50 p-4 dark:bg-brand-700/20">
           <p className="text-xs font-bold uppercase tracking-wide text-brand-700 dark:text-brand-400">Prochain match à annoncer</p>
           <p className="mt-1 text-2xl font-extrabold">Table {next.table}</p>
@@ -158,7 +158,7 @@ export function QueueTab() {
 
       {poolsDone && <PoolRankings />}
 
-      {queue.toAnnounce.length > 1 && !locked && (
+      {queue.toAnnounce.length > 1 && !finished && (
         <Card title="Aussi à annoncer maintenant">
           <ul className="space-y-2">
             {queue.toAnnounce.slice(1).map((a) => (
@@ -220,7 +220,7 @@ export function QueueTab() {
         )}
       </Card>
 
-      {!locked && (queue.friendlies.length > 0 || queue.suggestions.length > 0) && (
+      {!finished && (queue.friendlies.length > 0 || queue.suggestions.length > 0) && (
         <Card title="Matchs amicaux">
           <p className="mb-2 text-sm text-slate-500">Pour les joueurs en attente : ils ne comptent pas et s’arrêtent dès qu’un match officiel les appelle.</p>
           <ul className="space-y-2">

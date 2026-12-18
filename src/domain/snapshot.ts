@@ -1,4 +1,4 @@
-import type { Group, Season } from './types';
+import type { Group, Season, TournamentLevel } from './types';
 import type { TournamentRecord } from './tournament';
 import type { Backup } from '../data/backup';
 
@@ -11,6 +11,8 @@ export interface PublicSnapshot {
   currentSeasonId: string;
   seasons: Season[];
   groups: Group[];
+  /** absent des instantanés publiés avant la séparation groupes / niveaux */
+  levels?: TournamentLevel[];
   players: { id: string; firstName: string; lastName: string; groupIds: string[] }[];
   tournaments: TournamentRecord[];
 }
@@ -23,7 +25,8 @@ export function buildSnapshot(b: Backup): PublicSnapshot {
     clubName: b.club?.name ?? 'Club',
     currentSeasonId: b.club?.currentSeasonId ?? '',
     seasons: b.seasons,
-    groups: [...b.groups].sort((x, y) => x.order - y.order),
+    groups: [...b.groups].sort((x, y) => x.order - y.order).map((g) => ({ id: g.id, name: g.name, order: g.order })),
+    levels: [...(b.levels ?? [])].sort((x, y) => x.order - y.order),
     // pas de numéro de licence ni de joueurs archivés sans historique
     players: b.players
       .filter((p) => !p.archived || b.tournaments.some((t) => t.standings?.some((s) => s.playerId === p.id)))

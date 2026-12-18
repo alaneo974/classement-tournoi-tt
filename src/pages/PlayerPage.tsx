@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { EvolutionChart } from '../components/EvolutionChart';
-import { useClub, useGroups, usePlayers, useSeasons, useTournaments } from '../data/hooks';
+import { useClub, useGroups, useLevels, usePlayers, useSeasons, useTournaments } from '../data/hooks';
+import { tournamentLabel } from '../domain/tournament';
 import { computeRanking, playerHistory } from '../domain/rankings';
 import { playerName } from '../domain/types';
 import { href } from '../lib/router';
@@ -12,6 +13,7 @@ export function PlayerPage({ id }: { id: string }) {
   const club = useClub();
   const players = usePlayers();
   const groups = useGroups();
+  const levels = useLevels();
   const seasons = useSeasons();
   const tournaments = useTournaments();
   const [editing, setEditing] = useState(false);
@@ -22,15 +24,14 @@ export function PlayerPage({ id }: { id: string }) {
     if (!tournaments || !seasons || !groups || !sid) return null;
     const general = computeRanking(tournaments, seasons, sid).find((r) => r.playerId === id);
     const byGroup = groups
-      .map((g) => ({ group: g, row: computeRanking(tournaments, seasons, sid, { groupId: g.id }).find((r) => r.playerId === id) }))
+      .map((g) => ({ group: g, row: computeRanking(tournaments, seasons, sid, { groupId: g.id, members: (players ?? []).filter((p) => p.groupIds.includes(g.id)).map((p) => p.id) }).find((r) => r.playerId === id) }))
       .filter((x) => x.row);
     return { general, byGroup, history: playerHistory(tournaments, seasons, sid, id) };
-  }, [tournaments, seasons, groups, sid, id]);
+  }, [tournaments, seasons, groups, players, sid, id]);
 
   if (!players || !groups) return null;
   const p = players.find((x) => x.id === id);
   if (!p) return <Empty>Joueur introuvable.</Empty>;
-  const gname = (gid: string) => groups.find((g) => g.id === gid)?.name ?? '?';
 
   return (
     <>
@@ -106,7 +107,7 @@ export function PlayerPage({ id }: { id: string }) {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{h.name}</span>
                       <span className="block text-xs text-slate-500">
-                        {new Date(`${h.date}T12:00:00`).toLocaleDateString('fr-FR')} · {gname(h.groupId)}
+                        {new Date(`${h.date}T12:00:00`).toLocaleDateString('fr-FR')} · {tournamentLabel(h, groups, levels ?? [])}
                       </span>
                     </span>
                     <span className="shrink-0 text-right">
