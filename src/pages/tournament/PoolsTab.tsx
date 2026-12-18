@@ -76,7 +76,7 @@ export function PoolCard({
   const rr = pool.matches.filter((m) => m.phase === 'pool' || m.phase === 'lower_pool');
   // taille de la poule (joueurs connus ou non) d'après le nombre de rencontres n(n-1)/2
   const size = Math.round((1 + Math.sqrt(1 + 8 * rr.length)) / 2);
-  const [showMatches, setShowMatches] = useState(pool.players.length > 0);
+  const [showMatches, setShowMatches] = useState(true);
   const [choosing, setChoosing] = useState<PoolTie | null>(null);
   const hasPoints = pool.rows.some((r) => r.pointsFor + r.pointsAgainst > 0);
   const swapping = swapFrom !== null && !readOnly;
