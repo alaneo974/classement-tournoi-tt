@@ -1,10 +1,11 @@
-import { directCount, type PlayerId } from '../../engine';
+import { directCount, layoutOf, poolNote, type PlayerId } from '../../engine';
 import { Alert, Badge, Card } from '../../ui/kit';
 import { MatchLine, useT } from './shared';
 
 /** Barrages croisés entre poules, qualifiés d'office et relégués directs. */
 export function BarragesTab() {
-  const { view, name, openScore } = useT();
+  const { view, name, openScore, data } = useT();
+  const lay = layoutOf(data);
   const st = view.structure;
   if (!st) return null;
   const n = st.upper + st.lower;
@@ -19,10 +20,14 @@ export function BarragesTab() {
   return (
     <div className="space-y-4">
       <Alert tone="blue">
-        <p>
-          Dans chaque poule de 3 ou 4, le 1er est qualifié d’office et les 2e et 3e jouent un barrage ; dans une poule de 5 ou 6, les 2 premiers sont qualifiés
-          d’office et les 3e et 4e jouent un barrage. Le gagnant rejoint le tableau supérieur, le perdant la partie basse.
-        </p>
+        {lay ? (
+          <p>Dans chaque poule : {poolNote(lay, lay.cut + 2)}. Le gagnant du barrage rejoint la partie haute, le perdant la partie basse.</p>
+        ) : (
+          <p>
+            Dans chaque poule de 3 ou 4, le 1er est qualifié d’office et les 2e et 3e jouent un barrage ; dans une poule de 5 ou 6, les 2 premiers sont qualifiés
+            d’office et les 3e et 4e jouent un barrage. Le gagnant rejoint le tableau supérieur, le perdant la partie basse.
+          </p>
+        )}
         <p className="mt-1 font-semibold">Les qualifiés d’office et les relégués directs ne jouent pas de barrage : ils jouent un match de moins que les barragistes.</p>
       </Alert>
 
@@ -87,7 +92,7 @@ export function BarragesTab() {
         )}
       </div>
       <p className="text-xs text-slate-500">
-        Qualifiés d’office par poule : {view.pools.map((p) => `${p.name} ${directCount(p.players.length)}`).join(' · ')}
+        Qualifiés d’office par poule : {view.pools.map((p) => `${p.name} ${lay ? lay.cut : directCount(p.players.length)}`).join(' · ')}
       </p>
     </div>
   );

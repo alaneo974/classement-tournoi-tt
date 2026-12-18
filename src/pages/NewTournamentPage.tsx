@@ -7,17 +7,25 @@ import type { TournamentRecord } from '../domain/tournament';
 import {
   bracketMinMatches,
   buildBracket,
-  buildClassification,
   DEFAULT_CONFIG,
+  DEFAULT_SET_MINUTES,
+  describeShape,
+  durationText,
+  formatsText,
+  formulaConfig,
+  MIN_MATCHES,
+  planFormula,
+  poolNote,
   poolSizesFor,
   possiblePoolCounts,
   prefersBarrage,
   realMatchCount,
   recommendFormat,
-  structureFor,
   type BestOf,
   type Format,
   type OddPolicy,
+  type PlanConstraints,
+  type PlanOption,
   type TournamentConfig,
 } from '../engine';
 import { navigate } from '../lib/router';
@@ -32,8 +40,8 @@ type FormatChoice = 'pools' | 'bracket' | 'pools_bracket' | 'single';
 const FORMATS: { value: FormatChoice; title: string; desc: string }[] = [
   {
     value: 'pools_bracket',
-    title: 'Poules + tableau',
-    desc: '4 poules si possible, barrages croisés, puis tableau supérieur et partie basse à classement intégral (une place unique pour chacun).',
+    title: 'Poules + tableau (formule calculée)',
+    desc: 'Selon le temps disponible : poules, barrages (au choix), puis parties haute et basse à classement intégral. Tout le monde joue le même nombre de matchs, à un près.',
   },
   { value: 'pools', title: 'Poules seules', desc: 'Tout se joue en poules ; classement par place en poule puis résultats.' },
   { value: 'bracket', title: 'Tableau seul', desc: 'Tableau à classement intégral : une place unique pour chacun.' },
@@ -45,15 +53,92 @@ function toConfig(choice: FormatChoice): Pick<TournamentConfig, 'format' | 'inte
   return { format: choice as Format, integral: true };
 }
 
-/** Résumé du format « poules + tableau » : barrages, tailles et matchs des deux parties. */
-function schemeSummary(sizes: number[]) {
-  const st = structureFor(sizes);
-  if (st.pools < 2) return null;
-  const upperMatches = realMatchCount(buildClassification(st.upper, (s) => s <= st.direct, true));
-  const lowerMatches =
-    st.lowerMode === 'pool' ? (st.lower * (st.lower - 1)) / 2 : st.lowerMode === 'match' || st.lowerMode === 'bracket' ? realMatchCount(buildClassification(st.lower, (s) => s > st.pools, true)) : 0;
-  const lowerText = st.lowerMode === 'pool' ? `poule inférieure de ${st.lower}` : st.lowerMode === 'match' ? 'un match pour les 2 derniers' : `tableau inférieur de ${st.lower}`;
-  return { st, matches: st.barrages + upperMatches + lowerMatches, text: `${st.barrages} barrages · tableau supérieur de ${st.upper} (${st.direct} qualifiés d’office) · ${lowerText}` };
+const optionSig = (o: PlanOption) => JSON.stringify(o.formula);
+const DURATIONS = Array.from({ length: 31 }, (_, i) => 30 + i * 15);
+
+/** Formule calculée : poules, barrages, parties haute et basse, longueur des matchs, durée estimée. */
+function FormulaCard({
+  option,
+  minutes,
+  setMinutes,
+  others,
+  onPick,
+  barrageIgnored,
+}: {
+  option: PlanOption;
+  minutes: number;
+  setMinutes: number;
+  others: PlanOption[];
+  onPick: (o: PlanOption) => void;
+  barrageIgnored: boolean;
+}) {
+  const [showOthers, setShowOthers] = useState(false);
+  const lay = option.layout;
+  const sizes = option.sizes;
+  const matchesText = (o: PlanOption) =>
+    o.matchesMin === o.matchesMax ? `${o.matchesMin} matchs chacun` : o.layout.barrage && o.matchesMax - o.matchesMin === 1 ? `${o.matchesMin} matchs chacun (${o.matchesMax} pour les barragistes)` : `${o.matchesMin} à ${o.matchesMax} matchs par joueur`;
+  const poolsText = (o: PlanOption) => (o.sizes.length === 1 ? `poule unique de ${o.sizes[0]}` : `${o.sizes.length} poules (${o.sizes.join(' + ')})`);
+  const afterText = (o: PlanOption) => {
+    const l = o.layout;
+    if (l.tiers === 0) return 'rien après la poule';
+    const up = describeShape(l.upperShape, l.upperSize);
+    if (l.tiers === 1) return `puis tout le monde en ${up}`;
+    return `${l.barrage ? `${l.P} barrages · ` : ''}partie haute (${l.upperSize}) : ${up} · partie basse (${l.lowerSize}) : ${describeShape(l.lowerShape, l.lowerSize)}`;
+  };
+  return (
+    <Card title="Formule calculée">
+      <div className="space-y-2 text-sm">
+        <p className="text-base font-bold">
+          {matchesText(option)} · environ {durationText(option.duration)}
+          <span className="font-normal text-slate-500"> (sur {durationText(minutes)})</span>
+        </p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>{poolsText(option)}</li>
+          <li>{afterText(option)}</li>
+          {sizes.length > 0 && lay.tiers > 0 && <li>Sortie de poule : {poolNote(lay, Math.max(...sizes))}</li>}
+          <li>Longueur des matchs : {formatsText(option.formula)}</li>
+        </ul>
+        {barrageIgnored && <Alert tone="amber">Barrages impossibles avec une poule unique : formule sans barrage.</Alert>}
+        {!option.fits && (
+          <Alert tone="amber">
+            Même avec des matchs en 1 set, il faut environ <strong>{durationText(option.duration)}</strong>. Prévoyez plus de temps ou plus de tables.
+          </Alert>
+        )}
+        {option.matchesMin < MIN_MATCHES && <Alert tone="amber">Dans ce temps, impossible de faire jouer {MIN_MATCHES} matchs à chacun.</Alert>}
+        {option.matchesMax - option.matchesMin > 1 && <Alert tone="amber">Le nombre de matchs varie de plus d’un match entre joueurs : aucune formule équilibrée ne tient dans ce temps.</Alert>}
+        <p className="text-xs text-slate-500">
+          Estimation : {setMinutes} min environ par set, 2 min par match pour l’annonce et l’échauffement, 10 % de marge. Les matchs s’allongent vers la fin du
+          tournoi.
+        </p>
+        {others.length > 0 && (
+          <div>
+            <Button size="sm" variant="ghost" onClick={() => setShowOthers(!showOthers)}>
+              {showOthers ? 'Masquer les autres formules' : `Autres formules (${others.length})`}
+            </Button>
+            {showOthers && (
+              <ul className="mt-2 space-y-2">
+                {others.map((o) => (
+                  <li key={optionSig(o)} className="flex items-center gap-2 rounded-xl border border-slate-200 p-2 dark:border-slate-700">
+                    <span className="min-w-0 flex-1 text-xs">
+                      <strong className="block text-sm">
+                        {matchesText(o)} · {durationText(o.duration)}
+                        {!o.fits && ' (trop long)'}
+                      </strong>
+                      {poolsText(o)} · {afterText(o)}
+                      <span className="block text-slate-500">{formatsText(o.formula)}</span>
+                    </span>
+                    <Button size="sm" variant="secondary" onClick={() => onPick(o)}>
+                      Choisir
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
 }
 
 export function NewTournamentPage() {
@@ -70,6 +155,13 @@ export function NewTournamentPage() {
   const [cfg, setCfg] = useState<TournamentConfig>(DEFAULT_CONFIG);
   const [drawMode, setDrawMode] = useState<'snake' | 'random' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [minutes, setMinutes] = useState(120);
+  const [barrage, setBarrage] = useState(true);
+  const [setMinutesValue, setSetMinutes] = useState(DEFAULT_SET_MINUTES);
+  const [picked, setPicked] = useState<string | null>(null);
+  const planInput: PlanConstraints = useMemo(() => ({ minutes, barrage, setMinutes: setMinutesValue }), [minutes, barrage, setMinutesValue]);
+  const plan = useMemo(() => (choice === 'pools_bracket' && selected.size >= 3 ? planFormula(selected.size, cfg.tables, planInput) : null), [choice, selected.size, cfg.tables, planInput]);
+  const option = plan ? (plan.options.find((o) => optionSig(o) === picked) ?? plan.best) : null;
 
   const gid = groupId || groups[0]?.id || '';
   const group = groups.find((g) => g.id === gid);
@@ -93,18 +185,18 @@ export function NewTournamentPage() {
 
   const n = selected.size;
   const fmt = toConfig(choice);
+  const auto = fmt.format === 'pools_bracket';
   const withPools = fmt.format !== 'bracket';
   const withBracket = fmt.format !== 'pools';
   const sizeCfg: TournamentConfig = { ...cfg, ...fmt };
-  const sizes = withPools ? poolSizesFor(sizeCfg, n) : [];
+  const sizes = auto ? (option?.sizes ?? []) : withPools ? poolSizesFor(sizeCfg, n) : [];
   const autoSizes = withPools ? poolSizesFor({ ...sizeCfg, poolCount: undefined }, n) : [];
   const counts = possiblePoolCounts(n);
-  const scheme = fmt.format === 'pools_bracket' ? schemeSummary(sizes) : null;
-  const plan = fmt.format === 'bracket' && n >= 2 ? buildBracket(n, fmt.integral, cfg.oddPolicy, true) : null;
+  const bracketPlan = fmt.format === 'bracket' && n >= 2 ? buildBracket(n, fmt.integral, cfg.oddPolicy, true) : null;
   const advice = n >= 2 ? recommendFormat(n) : null;
   const isAdvised = (c: FormatChoice) => !!advice && advice.choice === c;
   const followsAdvice = !!advice && advice.choice === choice && (advice.choice !== 'pools' || cfg.poolCount === 1);
-  const adviceLabel = !advice ? '' : advice.choice === 'pools' ? 'une poule unique (tout le monde se rencontre)' : advice.choice === 'pools_bracket' ? 'poules + tableau' : 'un match';
+  const adviceLabel = !advice ? '' : advice.choice === 'pools' ? 'une poule unique (tout le monde se rencontre)' : advice.choice === 'pools_bracket' ? 'poules + tableau (formule calculée)' : 'un match';
   const applyAdvice = () => {
     if (!advice) return;
     setChoice(advice.choice);
@@ -112,14 +204,17 @@ export function NewTournamentPage() {
   };
   const oneMatchWarning = choice === 'bracket' && n >= 3 && bracketMinMatches(n, true, cfg.oddPolicy) <= 1;
   const poolMatches = sizes.reduce((a, s) => a + (s * (s - 1)) / 2, 0);
-  const bracketMatches = plan ? realMatchCount(plan) : (scheme?.matches ?? 0);
+  const bracketMatches = bracketPlan ? realMatchCount(bracketPlan) : 0;
   const minPlayers = withPools ? 3 : 2;
 
   const create = async () => {
     if (!group || n < minPlayers) return;
     setBusy(true);
     try {
-      const config: TournamentConfig = { ...cfg, ...fmt, drawMode: mode, poolCount: withPools ? cfg.poolCount : undefined, scheme: fmt.format === 'pools_bracket' ? 'barrages' : undefined };
+      if (auto && !option) return;
+      const config: TournamentConfig = auto
+        ? formulaConfig({ ...cfg, drawMode: mode }, option!.formula, planInput)
+        : { ...cfg, ...fmt, drawMode: mode, poolCount: withPools ? cfg.poolCount : undefined, scheme: undefined, formula: undefined, planInput: undefined };
       const entrants = [...selected].map((id) => {
         const p = players.find((x) => x.id === id)!;
         return { id, name: playerName(p), rating: rating(id) };
@@ -245,7 +340,45 @@ export function NewTournamentPage() {
 
         <Card title="4. Réglages">
           <div className="space-y-4">
-            {(withPools || fmt.integral) && (
+            {auto && (
+              <>
+                <Field label="Temps disponible pour le tournoi" hint="La formule (nombre de matchs et longueur des matchs) est calculée pour finir dans les temps.">
+                  <Select
+                    value={minutes}
+                    onChange={(e) => {
+                      setMinutes(Number(e.target.value));
+                      setPicked(null);
+                    }}
+                  >
+                    {DURATIONS.map((d) => (
+                      <option key={d} value={d}>
+                        {durationText(d)}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Checkbox
+                  label="Avec barrages"
+                  description="Les joueurs du milieu de chaque poule jouent un barrage croisé (un match de plus) pour monter dans la partie haute."
+                  checked={barrage}
+                  onChange={(v) => {
+                    setBarrage(v);
+                    setPicked(null);
+                  }}
+                />
+                <Field label="Durée moyenne d’un set" hint="Niveau amateur : 3 à 5 minutes par set.">
+                  <Segmented<number>
+                    value={setMinutesValue}
+                    onChange={(v) => {
+                      setSetMinutes(v);
+                      setPicked(null);
+                    }}
+                    options={[3, 4, 5, 6].map((v) => ({ value: v, label: `${v} min` }))}
+                  />
+                </Field>
+              </>
+            )}
+            {(withPools || fmt.integral) && !auto && (
               <Field label="Matchs de poule au meilleur des" hint={withBracket ? 'Dans les tableaux, on saisit seulement le vainqueur : le nombre de manches ne sert qu’aux poules (y compris les poules de classement).' : undefined}>
                 <Segmented<BestOf> value={cfg.bestOfPools} onChange={(v) => setCfg({ ...cfg, bestOfPools: v })} options={bestOfOptions} />
               </Field>
@@ -279,7 +412,7 @@ export function NewTournamentPage() {
                 ]}
               />
             </Field>
-            {withPools && n >= 3 && (
+            {withPools && !auto && n >= 3 && (
               <Field
                 label="Nombre de poules"
                 hint={
@@ -314,13 +447,13 @@ export function NewTournamentPage() {
           </div>
         </Card>
 
-        {n >= minPlayers && (
+        {auto && option && n >= 3 && <FormulaCard option={option} minutes={minutes} setMinutes={setMinutesValue} others={plan!.options.filter((o) => o !== option).slice(0, 5)} onPick={(o) => setPicked(optionSig(o))} barrageIgnored={plan!.barrageIgnored} />}
+
+        {n >= minPlayers && !auto && (
           <Alert tone="blue">
             <strong>{n} joueurs</strong>
             {withPools && ` · ${sizes.length} poule${sizes.length > 1 ? 's' : ''} (${sizes.join(' + ')}) · ${poolMatches} matchs de poule`}
-            {plan && ` · tableau de ${n}${!isPow2(n) ? (prefersBarrage(n, cfg.oddPolicy) ? ' avec tours préliminaires' : ' avec exemptions') : ''} · ${bracketMatches} matchs`}
-            {scheme && ` · ${scheme.text} · ${bracketMatches} matchs après les poules`}
-            {fmt.format === 'pools_bracket' && sizes.length === 1 && ' · poule unique : son classement est le classement final'}
+            {bracketPlan && ` · tableau de ${n}${!isPow2(n) ? (prefersBarrage(n, cfg.oddPolicy) ? ' avec tours préliminaires' : ' avec exemptions') : ''} · ${bracketMatches} matchs`}
             {` · environ ${Math.ceil((poolMatches + bracketMatches) / Math.max(1, Math.min(cfg.tables, Math.floor(n / 2))))} tours de table`}
           </Alert>
         )}

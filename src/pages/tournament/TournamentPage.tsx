@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { db } from '../../data/db';
 import { useGroups } from '../../data/hooks';
 import { deleteTournament, renameTournament, saveTournamentData } from '../../data/tournaments';
-import { computeView, type MatchView, type PlayerId, type TournamentData } from '../../engine';
+import { computeView, formatsText, isFormulaScheme, type MatchView, type PlayerId, type TournamentData } from '../../engine';
 import { href, navigate } from '../../lib/router';
 import { rankingImage, shareOrDownload } from '../../lib/shareImage';
 import { placeLabel } from './StandingsTab';
@@ -127,8 +127,17 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           {ctx.view.structure
             ? ' (barrages, tableaux supérieur et inférieur à classement intégral)'
             : ctx.data.config.format !== 'pools' && (ctx.data.config.integral ? ' à classement intégral' : ' en élimination directe')}
-          {' · '}poules au meilleur des {ctx.data.config.bestOfPools}
-          {ctx.data.config.format !== 'pools' && ', tableaux : vainqueur seul'}
+          {isFormulaScheme(ctx.data.config) ? (
+            <>
+              {' · '}formule calculée · {formatsText(ctx.data.config.formula!)}
+              {', tableaux : vainqueur seul'}
+            </>
+          ) : (
+            <>
+              {' · '}poules au meilleur des {ctx.data.config.bestOfPools}
+              {ctx.data.config.format !== 'pools' && ', tableaux : vainqueur seul'}
+            </>
+          )}
         </p>
       </div>
     </Modal>
