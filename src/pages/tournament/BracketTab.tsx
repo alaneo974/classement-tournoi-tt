@@ -72,25 +72,27 @@ function BracketBlock({ matches, pools, title, classifTitle, swap }: { matches: 
   const sortedPools = [...pools].sort((a, b) => (a.places?.lo ?? 0) - (b.places?.lo ?? 0));
   return (
     <>
-      <Card title={title}>
-        <div className="-mx-4 overflow-x-auto px-4 pb-2">
-          <div className="flex gap-4">
-            {rounds.map((r) => {
-              const ms = main.filter((m) => m.order === r);
-              return (
-                <div key={r} className="flex shrink-0 flex-col">
-                  <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">{ms[0]?.label}</h3>
-                  <div className="flex flex-1 flex-col justify-around gap-3">
-                    {ms.map((m) => (
-                      <TreeMatch key={m.id} m={m} swap={swap} />
-                    ))}
+      {rounds.length > 0 && (
+        <Card title={title}>
+          <div className="-mx-4 overflow-x-auto px-4 pb-2">
+            <div className="flex gap-4">
+              {rounds.map((r) => {
+                const ms = main.filter((m) => m.order === r);
+                return (
+                  <div key={r} className="flex shrink-0 flex-col">
+                    <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">{ms[0]?.label}</h3>
+                    <div className="flex flex-1 flex-col justify-around gap-3">
+                      {ms.map((m) => (
+                        <TreeMatch key={m.id} m={m} swap={swap} />
+                      ))}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
-      </Card>
+        </Card>
+      )}
       {groupKeys.length > 0 && (
         <Card title={classifTitle}>
           <div className="space-y-3">

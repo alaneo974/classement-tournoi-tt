@@ -148,9 +148,10 @@ describe('saisie du vainqueur seul et matchs amicaux', () => {
 });
 
 describe('formule conseillée', () => {
-  it('poule unique jusqu’à 6, poules + tableau ensuite', () => {
-    expect(recommendFormat(4)).toEqual({ choice: 'pools', poolCount: 1 });
-    expect(recommendFormat(6)).toEqual({ choice: 'pools', poolCount: 1 });
+  it('formule calculée (poules + tableau) dès 3 joueurs', () => {
+    expect(recommendFormat(2)).toEqual({ choice: 'bracket' });
+    expect(recommendFormat(4)).toEqual({ choice: 'pools_bracket' });
+    expect(recommendFormat(6)).toEqual({ choice: 'pools_bracket' });
     expect(recommendFormat(7)).toEqual({ choice: 'pools_bracket' });
     expect(recommendFormat(9)).toEqual({ choice: 'pools_bracket' });
   });

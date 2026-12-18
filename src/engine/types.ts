@@ -1,8 +1,10 @@
 /** Types du moteur de tournoi (TypeScript pur, sans dépendance à l'interface). */
 import type { Structure } from './barrages';
+import type { Formula, PlanConstraints } from './formula';
 
 export type PlayerId = string;
-export type BestOf = 3 | 5 | 7;
+/** Nombre de manches maximal : 1 (un set), 3 (2 sets gagnants), 5 (3 sets gagnants), 7 (4 sets gagnants). */
+export type BestOf = 1 | 3 | 5 | 7;
 
 /**
  * - pools : poules seules
@@ -32,14 +34,21 @@ export interface TournamentConfig {
    * 'barrages' = qualifiés d'office, barrages croisés, tableaux supérieur et inférieur à classement intégral.
    * Absent : ancienne règle (`qualifiersPerPool`), conservée pour les tournois créés avant.
    */
-  scheme?: 'barrages';
+  scheme?: 'barrages' | 'formula';
   /**
    * Règles des tournois créés à partir de décembre 2026 :
    * groupes de classement de 3 à 6 joueurs joués en poule, placement fixe dans les tableaux
    * (un match démarre dès que ses joueurs sont connus), poules de classement au meilleur des `bestOfPools`.
    * Absent : règles précédentes (tournois créés avant).
    */
-  rules?: 2;
+  rules?: 2 | 3;
+  /**
+   * Formule calculée (tournois « poules + tableau » créés à partir de la version 3 des règles) :
+   * nombre de poules, barrages ou non, forme des tableaux et longueur des matchs à chaque tour.
+   */
+  formula?: Formula;
+  /** Contraintes ayant servi à calculer la formule (pour la recalculer si le nombre de joueurs change). */
+  planInput?: PlanConstraints;
   /** Ouvrir directement la saisie des points des manches pour les matchs de poule. */
   poolSetDetail?: boolean;
 }

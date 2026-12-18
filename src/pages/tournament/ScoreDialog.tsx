@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   clearResult,
+  formatLabel,
   computeView,
   dependentPlayedMatches,
   purgeStale,
@@ -107,7 +108,7 @@ export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () 
         {match.stale && <Alert tone="red">Un score saisi ({resultText(match.stale)}) concerne d’autres joueurs : il est ignoré.</Alert>}
         {winnerOnly ? (
           <>
-            <p className="text-center text-sm text-slate-500">Qui a gagné ? — un appui suffit</p>
+            <p className="text-center text-sm text-slate-500">Qui a gagné ? ({formatLabel(match.bestOf)}) — un appui suffit</p>
             <div className="grid grid-cols-2 gap-3">
               {[a, b].map((p) => (
                 <Button
@@ -125,7 +126,7 @@ export function ScoreDialog({ match, onClose }: { match: MatchView; onClose: () 
           </>
         ) : !detail ? (
           <>
-            <p className="text-center text-sm text-slate-500">Score en manches (meilleur des {match.bestOf}) — un appui suffit</p>
+            <p className="text-center text-sm text-slate-500">Score en manches ({formatLabel(match.bestOf)}) — un appui suffit</p>
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-2">
                 {scores.map(([x, y]) => (

@@ -4,7 +4,7 @@ import { db } from '../data/db';
 import { useClub, useGroups, usePlayers, useSeasons, useTournaments } from '../data/hooks';
 import { computeRanking } from '../domain/rankings';
 import { playerName } from '../domain/types';
-import { barrageRanks, computeView, directCount, resultText, roundRobinPairs, sideText, type MatchView, type PoolView, type TournamentData, type TournamentView } from '../engine';
+import { barrageRanks, computeView, directCount, formatLabel, layoutOf, poolNote, resultText, roundRobinPairs, sideText, type MatchView, type PoolView, type TournamentData, type TournamentView } from '../engine';
 import { useRoute } from '../lib/router';
 import { placeLabel } from './tournament/StandingsTab';
 
@@ -29,7 +29,9 @@ function Sheet({ title, subtitle, children }: { title: string; subtitle?: string
 const cell = 'border border-black px-1.5 py-1 whitespace-nowrap';
 
 /** Rappel de la qualification d'une poule (format avec barrages). */
-function qualifNote(size: number): string {
+function qualifNote(size: number, data?: TournamentData): string {
+  const lay = data ? layoutOf(data) : null;
+  if (lay) return poolNote(lay, size);
   const { h, l } = barrageRanks(size);
   const dc = directCount(size);
   const ord = (p: number) => (p === 1 ? '1er' : `${p}e`);
@@ -38,7 +40,7 @@ function qualifNote(size: number): string {
   return `${direct} pour le tableau supérieur · ${ord(h)} et ${ord(l)} en barrage${low}`;
 }
 
-function PoolSheet({ pool, view, name, bestOf, title }: { pool: PoolView; view: TournamentView; name: (id: string) => string; bestOf: number; title?: string }) {
+function PoolSheet({ pool, view, name, bestOf, title, data }: { pool: PoolView; view: TournamentView; name: (id: string) => string; bestOf: number; title?: string; data?: TournamentData }) {
   const players = pool.players;
   const phase = pool.matches[0]?.phase ?? 'pool';
   const res = (x: string, y: string) => {
@@ -53,9 +55,9 @@ function PoolSheet({ pool, view, name, bestOf, title }: { pool: PoolView; view: 
   return (
     <section className="mb-8 break-inside-avoid">
       <h2 className="mb-2 text-xl font-bold">
-        {title ?? `Poule ${pool.name}`} <span className="text-sm font-normal">(meilleur des {bestOf})</span>
+        {title ?? `Poule ${pool.name}`} <span className="text-sm font-normal">({formatLabel(bestOf as 1 | 3 | 5 | 7)})</span>
       </h2>
-      {view.structure && phase === 'pool' && view.pools.length > 1 && <p className="mb-2 text-xs">{qualifNote(players.length)}</p>}
+      {view.structure && phase === 'pool' && view.pools.length > 1 && <p className="mb-2 text-xs">{qualifNote(players.length, data)}</p>}
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr>
@@ -186,7 +188,7 @@ function TournamentPrint({ id, what }: { id: string; what: string }) {
     return (
       <Sheet title={`${rec.name} – Feuilles de poules`} subtitle={subtitle}>
         {view.pools.map((p) => (
-          <PoolSheet key={p.index} pool={p} view={view} name={name} bestOf={data.config.bestOfPools} />
+          <PoolSheet key={p.index} pool={p} view={view} name={name} bestOf={p.matches[0]?.bestOf ?? data.config.bestOfPools} data={data} />
         ))}
       </Sheet>
     );

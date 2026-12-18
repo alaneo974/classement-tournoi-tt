@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { buildQueue, endFriendly, startFriendly, startMatch, type Assignment, type Friendly, type MatchView, type PoolView, type TournamentData } from '../../engine';
+import { buildQueue, endFriendly, formatLabel, startFriendly, startMatch, type Assignment, type Friendly, type MatchView, type PoolView, type TournamentData } from '../../engine';
 import { Alert, Badge, Button, Card, Modal } from '../../ui/kit';
 import { MatchLine, ROLE_LABEL, ROLE_TONE, useT } from './shared';
 
@@ -137,7 +137,9 @@ export function QueueTab() {
           <p className="text-xs font-bold uppercase tracking-wide text-brand-700 dark:text-brand-400">Prochain match à annoncer</p>
           <p className="mt-1 text-2xl font-extrabold">Table {next.table}</p>
           <Players m={next.match} />
-          <p className="text-sm text-slate-500">{next.match.label}</p>
+          <p className="text-sm text-slate-500">
+            {next.match.label} · {formatLabel(next.match.bestOf)}
+          </p>
           {next.friendlies.length > 0 && (
             <div className="mt-2">
               <Alert tone="amber">{conflictText(next)} : il faut arrêter ce match amical pour lancer le match officiel.</Alert>
@@ -167,7 +169,9 @@ export function QueueTab() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <Players m={a.match} />
-                  <span className="block text-xs text-slate-500">{a.match.label}</span>
+                  <span className="block text-xs text-slate-500">
+                    {a.match.label} · {formatLabel(a.match.bestOf)}
+                  </span>
                   {a.friendlies.length > 0 && <span className="block text-xs font-semibold text-amber-600 dark:text-amber-400">{conflictText(a)}</span>}
                 </span>
                 <Button size="sm" onClick={() => launch(a)}>
